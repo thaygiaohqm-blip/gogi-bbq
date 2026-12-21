@@ -1,0 +1,101 @@
+# Gogi Gogi – Website gọi món & quản lý quán lẩu nướng Hàn Quốc
+
+Tên quán "Gogi Gogi" (고기 = thịt) là tên tạm, đổi được trong **Quản lý → Cài đặt**.
+
+## Chạy thử trên máy tính
+
+Máy cần cài **Node.js 20 trở lên** (tải ở https://nodejs.org, chọn bản LTS).
+
+```bash
+# 1. Giải nén, mở Terminal / Command Prompt trong thư mục gogi-bbq
+npm install          # cài thư viện (chỉ cần làm 1 lần)
+npm run build        # đóng gói
+npm start            # chạy web ở cổng 3000
+```
+
+Mở trình duyệt vào http://localhost:3000.
+
+Muốn sửa code và xem thay đổi ngay thì dùng `npm run dev` thay cho 2 lệnh build/start.
+
+### Tài khoản có sẵn
+
+| Vai trò | Email | Mật khẩu |
+|---|---|---|
+| Quản lý (admin) | admin@gogi.vn | admin123 |
+| Nhân viên | lan@gogi.vn | 123456 |
+| Nhân viên | minh@gogi.vn | 123456 |
+| Nhân viên chưa kích hoạt | hoa@gogi.vn | (tự tạo ở lần đăng nhập đầu) |
+
+Có thể đổi email/mật khẩu admin đầu tiên bằng cách tạo file `.env.local` theo mẫu `.env.example` **trước lần chạy đầu tiên**.
+
+### Cho điện thoại quét QR thử
+
+Điện thoại và máy tính phải dùng chung Wi-Fi.
+
+1. Xem địa chỉ IP của máy tính (Windows: lệnh `ipconfig`, macOS: Cài đặt → Wi-Fi → Chi tiết), ví dụ `192.168.1.10`.
+2. Trên máy tính, mở `http://192.168.1.10:3000`, đăng nhập admin, vào **Mã QR các bàn**. Mã QR sẽ trỏ tới địa chỉ này.
+3. Dùng điện thoại quét mã của một bàn để gọi món như khách.
+
+Có thể ghi cố định địa chỉ trong **Cài đặt → Địa chỉ web dùng trong mã QR**.
+
+### Xoá dữ liệu, làm lại từ đầu
+
+```bash
+npm run reset-db
+```
+
+Lệnh này xoá file `data/gogi.db`. Lần chạy sau, hệ thống tự tạo lại dữ liệu mẫu.
+
+Doanh thu mẫu (khoảng 400 ngày) dùng để xem thử biểu đồ. Trước khi dùng thật, vào **Cài đặt → Xoá dữ liệu doanh thu mẫu**, hoặc đặt `SEED_DEMO=0` trong `.env.local` rồi chạy `npm run reset-db`.
+
+## Chức năng chính
+
+**Khách (quét QR trên bàn, không cần tài khoản)**
+
+Khách xem thực đơn theo danh mục, chọn món, xem giỏ rồi bấm **Xác nhận gọi món**. Lần sau bấm **Gọi thêm**. Khách ghi chú được cho từng món và cho cả lượt gọi.
+
+Thanh tổng bill luôn nổi ở cuối màn hình. Mục **Đơn của tôi** cho xem lại các lượt đã gọi.
+
+Mỗi bàn có một mã QR riêng. Khi một điện thoại đã quét, thiết bị khác quét cùng mã sẽ thấy "Bàn này đang có khách sử dụng". Bàn chỉ mở lại khi đã thanh toán, khi nhân viên huỷ bàn, hoặc tự động reset nếu sau 20 phút chưa gọi món (số phút chỉnh trong Cài đặt).
+
+Mục **Phản ánh** gồm 4 khay: chất lượng đồ ăn, không gian, thái độ phục vụ, khác. Mỗi khay có ô chấm sao và ô ghi cảm nhận. Phản ánh được gửi về quản lý kèm mã bill và thời gian. Nếu khách chấm toàn 5 sao, web hiện nút mời đánh giá trên Google Maps và đăng bài trên Facebook.
+
+Thông tin khách được lưu trên trình duyệt của chính điện thoại đã quét.
+
+**Nhân viên** (chỉ xem được Bàn & Bill, Bill hôm nay)
+
+Sơ đồ 20 bàn tự cập nhật mỗi 3 giây. Khi có order mới, máy phát âm báo "ting ting", hiện thông báo và thẻ bàn nhấp nháy.
+
+Trong từng bàn, nhân viên thêm hoặc bớt món, sửa số lượng, ghi chú, giảm giá, in bill, chuyển bàn, huỷ bàn và bấm **Đã thanh toán**.
+
+Nếu nhân viên đã đăng nhập mà quét QR (hoặc bấm Mở bàn), bill ghi nhân viên đó là **người tiếp nhận**. Mỗi lượt gọi món cũng ghi rõ người order là Khách hay tên nhân viên.
+
+**Quản lý (admin)**: có toàn bộ quyền của nhân viên, cộng thêm các mục sau.
+
+**Doanh thu.** Biểu đồ theo ngày, tuần, tháng, năm, bấm vào từng cột để xem chi tiết kỳ đó. Có thống kê số lượng từng món bán ra, doanh thu theo danh mục và danh sách bill.
+
+**Thực đơn.** Sửa nhanh tên và giá ngay trong bảng. Thêm hoặc xoá món, đổi ảnh, đánh dấu tạm hết, quản lý danh mục, cài định lượng trừ kho cho từng món.
+
+**Kho hàng.** Theo dõi tồn kho thịt, rau, bia, nước, than… Có nhập kho, xuất kho, cảnh báo sắp hết và lịch sử thay đổi. Kho tự trừ khi bill được thanh toán.
+
+**Nhân viên & ca.** Cấp quyền bằng email: quản lý thêm email, người đó tự tạo mật khẩu ở lần đăng nhập đầu. Mỗi người có avatar, vai trò nhân viên hoặc quản lý, lịch làm theo tháng, chấm công (đã làm hoặc vắng) và bảng lương. Lương tính theo mức tiền của từng ca, hoặc theo lương giờ riêng của từng người.
+
+**Phản ánh.** Danh sách đánh giá kèm mã bill và thời gian, điểm trung bình từng mục, bộ lọc chưa đọc, ≤ 3 sao, toàn 5 sao.
+
+**Mã QR các bàn.** In mã QR cho cả 20 bàn, thêm bàn, đổi mã của một bàn.
+
+**Cài đặt.** Tên quán, địa chỉ, link Google Maps và Facebook, số phút tự reset bàn, đổi mật khẩu.
+
+## Công nghệ
+
+Next.js 15 (React 19), SQLite (better-sqlite3, file `data/gogi.db`), đăng nhập bằng cookie và mật khẩu mã hoá bcrypt.
+
+Toàn bộ API nằm ở `lib/api.js`, cấu trúc dữ liệu và dữ liệu mẫu ở `lib/db.js`.
+
+## Đưa lên mạng (gợi ý)
+
+Cách 1 là chạy trên một máy tính hoặc mini PC luôn bật ở quán, khách dùng Wi-Fi của quán.
+
+Cách 2 là thuê một VPS (khoảng 100–200 nghìn đồng/tháng), cài Node.js, chạy `npm run build && npm start` (nên dùng pm2 để tự khởi động lại), rồi trỏ tên miền về VPS. Cần sao lưu định kỳ file `data/gogi.db`.
+
+Lưu ý: các dịch vụ serverless như Vercel không phù hợp vì không lưu được file SQLite.
