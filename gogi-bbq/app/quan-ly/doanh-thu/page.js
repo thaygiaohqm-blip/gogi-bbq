@@ -50,8 +50,8 @@ export default function Revenue() {
       <div className="card mb">
         <div className="row between"><h3 style={{ margin: 0 }}>Doanh thu theo {RANGE_NAME[period]}</h3><span className="tiny muted">Bấm vào cột để xem chi tiết kỳ đó</span></div>
         <div className="bar-chart">
-          {bs.map((b) => (
-            <div key={b.start} className={'b' + (b.start === current.start ? ' sel' : '')} onClick={() => setSel(b)}>
+          {bs.map((b, i) => (
+            <div key={b.start} className={'b' + (b.start === current.start ? ' sel' : '') + (bs.length > 12 && i % 5 !== 4 ? ' lab-skip' : '')} onClick={() => setSel(b)}>
               <span className="tip">{b.label}: {money(b.revenue)} · {b.bills} bill</span>
               <div className="fill" style={{ height: `${(b.revenue / max) * 100}%` }} />
               <span className="lab">{b.label}</span>
@@ -70,12 +70,12 @@ export default function Revenue() {
       {tab === 'products' && (
         <div className="card tbl-wrap">
           <table className="tbl">
-            <thead><tr><th>#</th><th>Món</th><th>Danh mục</th><th style={{ width: '30%' }}>Số lượng</th><th style={{ textAlign: 'right' }}>Doanh thu</th></tr></thead>
+            <thead><tr><th className="hide-m">#</th><th>Món</th><th className="hide-m">Danh mục</th><th style={{ width: '30%' }}>Số lượng</th><th style={{ textAlign: 'right' }}>Doanh thu</th></tr></thead>
             <tbody>
               {data.products.map((p, i) => (
                 <tr key={p.dish_id + p.name}>
-                  <td>{i + 1}</td><td className="bold">{p.name}</td><td className="small muted">{p.category || '—'}</td>
-                  <td><div className="row"><div className="hbar grow"><div style={{ width: `${(p.qty / maxQty) * 100}%` }} /></div><b style={{ minWidth: 34, textAlign: 'right' }}>{p.qty}</b></div></td>
+                  <td className="hide-m">{i + 1}</td><td className="bold">{p.name}</td><td className="small muted hide-m">{p.category || '—'}</td>
+                  <td><div className="row"><div className="hbar grow hide-m"><div style={{ width: `${(p.qty / maxQty) * 100}%` }} /></div><b style={{ minWidth: 34, textAlign: 'right' }}>{p.qty}</b></div></td>
                   <td className="price" style={{ textAlign: 'right' }}>{money(p.revenue)}</td>
                 </tr>
               ))}
@@ -95,12 +95,12 @@ export default function Revenue() {
       {tab === 'bills' && (
         <div className="card tbl-wrap">
           <table className="tbl">
-            <thead><tr><th>Mã bill</th><th>Bàn</th><th>Thanh toán lúc</th><th>Người tiếp nhận</th><th style={{ textAlign: 'right' }}>Tổng</th><th></th></tr></thead>
+            <thead><tr><th>Mã bill</th><th>Bàn</th><th className="hide-m">Thanh toán lúc</th><th className="hide-m">Người tiếp nhận</th><th style={{ textAlign: 'right' }}>Tổng</th><th></th></tr></thead>
             <tbody>
               {data.bills.map((b) => (
                 <tr key={b.id}>
-                  <td className="bold">{b.bill_code}</td><td>Bàn {b.table_id}</td><td className="small">{fmtDateTime(b.closed_at)}</td>
-                  <td className="small">{b.opened_by_type === 'staff' ? '👩‍🍳 ' + (b.opener || '') : '📱 Khách'}</td>
+                  <td className="bold">{b.bill_code}</td><td>Bàn {b.table_id}</td><td className="small hide-m">{fmtDateTime(b.closed_at)}</td>
+                  <td className="small hide-m">{b.opened_by_type === 'staff' ? '👩‍🍳 ' + (b.opener || '') : '📱 Khách'}</td>
                   <td className="price" style={{ textAlign: 'right' }}>{money(b.total)}</td>
                   <td><button className="btn ghost sm" onClick={async () => setDetail(await api('admin/bills/' + b.id))}>Xem</button></td>
                 </tr>

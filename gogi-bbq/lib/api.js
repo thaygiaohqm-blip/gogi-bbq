@@ -503,7 +503,7 @@ on('GET', 'admin/revenue', async ({ user, query }) => {
   const bs = await revenue(db, period);
   const from = int(query.get('from')) || bs[bs.length - 1].start;
   const to = int(query.get('to')) || bs[bs.length - 1].end;
-  return { period, buckets: bs, range: { from, to }, ...sales(db, from, to) };
+  return { period, buckets: bs, range: { from, to }, ...(await sales(db, from, to)) };
 });
 
 on('GET', 'admin/bills/:id', async ({ user, params }) => {

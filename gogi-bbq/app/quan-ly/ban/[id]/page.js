@@ -126,7 +126,7 @@ export default function TableDetail({ params }) {
                   </div>
                   {o.note && <div className="small" style={{ color: 'var(--brown)', fontWeight: 700 }}>📝 {o.note}</div>}
                   {o.items.map((it) => (
-                    <div key={it.id} className="row" style={{ padding: '6px 0' }}>
+                    <div key={it.id} className="row bill-line" style={{ padding: '6px 0' }}>
                       <div className="grow">
                         <div className="bold">{it.name}</div>
                         <div className="tiny muted">{money(it.price)}{it.note ? ` · ${it.note}` : ''}</div>
@@ -136,7 +136,7 @@ export default function TableDetail({ params }) {
                         <b>{it.qty}</b>
                         <button className="icon-btn" disabled={busy} onClick={() => run(() => api(`staff/items/${it.id}`, { method: 'PATCH', body: { qty: it.qty + 1 } }))}>+</button>
                       </span>
-                      <span className="bold" style={{ minWidth: 90, textAlign: 'right' }}>{money(it.price * it.qty)}</span>
+                      <span className="bold line-amt">{money(it.price * it.qty)}</span>
                       <button className="btn ghost sm no-print" title="Ghi chú món" onClick={() => setModal({ type: 'itemNote', item: it, value: it.note || '' })}>📝</button>
                       <button className="btn ghost sm no-print" title="Xoá món" onClick={() => run(() => api(`staff/items/${it.id}`, { method: 'DELETE' }), 'Đã xoá món')}>🗑</button>
                     </div>
@@ -160,7 +160,7 @@ export default function TableDetail({ params }) {
 
         {/* ----- Thêm món ----- */}
         <div className="card no-print">
-          <div className="row between"><h2 style={{ margin: 0 }}>➕ Thêm món</h2><input className="input" style={{ maxWidth: 180 }} placeholder="🔍 Tìm món" value={q} onChange={(e) => setQ(e.target.value)} /></div>
+          <div className="row between wrap"><h2 style={{ margin: 0 }}>➕ Thêm món</h2><input className="input" style={{ maxWidth: 200, flex: '1 1 140px' }} placeholder="🔍 Tìm món" value={q} onChange={(e) => setQ(e.target.value)} /></div>
           <div className="tabs mt">
             <button className={'tab' + (cat === 'all' ? ' active' : '')} onClick={() => setCat('all')}>Tất cả</button>
             {menu.categories.map((c) => <button key={c.id} className={'tab' + (cat === String(c.id) ? ' active' : '')} onClick={() => setCat(String(c.id))}>{c.icon} {c.name}</button>)}

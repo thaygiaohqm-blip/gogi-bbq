@@ -265,9 +265,9 @@ export default function GuestTable({ params }) {
             </button>
           </div>
           <div className="g-nav">
-            <button className={view === 'menu' ? 'active' : ''} onClick={() => setView('menu')}>🍖 Thực đơn</button>
-            <button className={view === 'bill' ? 'active' : ''} onClick={() => setView('bill')}>🧾 Đơn của tôi</button>
-            <button className={view === 'feedback' ? 'active' : ''} onClick={() => setView('feedback')}>💌 Phản ánh</button>
+            <button className={view === 'menu' ? 'active' : ''} onClick={() => setView('menu')}><span className="nav-ic">🍖</span>Thực đơn</button>
+            <button className={view === 'bill' ? 'active' : ''} onClick={() => setView('bill')}><span className="nav-ic">🧾</span>Đơn của tôi</button>
+            <button className={view === 'feedback' ? 'active' : ''} onClick={() => setView('feedback')}><span className="nav-ic">💌</span>Phản ánh</button>
           </div>
         </div>
       </div>
