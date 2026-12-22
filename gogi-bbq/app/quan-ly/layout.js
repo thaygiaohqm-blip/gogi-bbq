@@ -9,6 +9,7 @@ import { api, Avatar, Mascot, playDing, usePolling, useToast, fmtTime } from '@/
 const NAV = [
   { href: '/quan-ly', label: 'Bàn & Bill', icon: '🔥', roles: ['admin', 'staff'] },
   { href: '/quan-ly/lich-su', label: 'Bill hôm nay', icon: '🧾', roles: ['admin', 'staff'] },
+  { href: '/quan-ly/lich-lam', label: 'Lịch làm', icon: '📅', roles: ['admin', 'staff'] },
   { href: '/quan-ly/doanh-thu', label: 'Doanh thu', icon: '📈', roles: ['admin'] },
   { href: '/quan-ly/thuc-don', label: 'Thực đơn', icon: '🍖', roles: ['admin'] },
   { href: '/quan-ly/kho', label: 'Kho hàng', icon: '📦', roles: ['admin'] },

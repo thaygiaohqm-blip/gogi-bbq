@@ -93,7 +93,7 @@ export default function TableDetail({ params }) {
         )}
       </div>
 
-      <div className="two-col">
+      <div className="two-col no-print">
         {/* ----- Bill ----- */}
         <div className="col">
           {!s ? (
@@ -192,20 +192,27 @@ export default function TableDetail({ params }) {
 
       {/* Bản in bill */}
       {s && (
-        <div className="print-only" style={{ fontFamily: 'monospace', maxWidth: 320, margin: '0 auto' }}>
-          <h2 style={{ textAlign: 'center' }}>{info?.name}</h2>
-          <div style={{ textAlign: 'center', fontSize: 12 }}>{info?.address}<br />{info?.phone}</div>
-          <hr />
+        <div className="print-only receipt">
+          <div className="r-name">{info?.name}</div>
+          <div className="r-center">{info?.address}<br />ĐT: {info?.phone}</div>
+          <div className="r-hr" />
+          <div className="r-center r-bold">HOÁ ĐƠN THANH TOÁN</div>
           <div>{d.table.name} · {s.bill_code}</div>
           <div>Giờ in: {fmtDateTime(Date.now())}</div>
-          <div>Người tiếp nhận: {s.opened_by_name}</div>
-          <hr />
-          {bill.items.map((it) => <div key={it.id} style={{ display: 'flex', justifyContent: 'space-between' }}><span>{it.qty} x {it.name}</span><span>{money(it.qty * it.price)}</span></div>)}
-          <hr />
-          <div style={{ display: 'flex', justifyContent: 'space-between' }}><span>Tạm tính</span><span>{money(sub)}</span></div>
-          {disc > 0 && <div style={{ display: 'flex', justifyContent: 'space-between' }}><span>Giảm giá</span><span>-{money(disc)}</span></div>}
-          <div style={{ display: 'flex', justifyContent: 'space-between', fontWeight: 'bold' }}><span>TỔNG</span><span>{money(sub - disc)}</span></div>
-          <p style={{ textAlign: 'center' }}>Cảm ơn quý khách! 감사합니다</p>
+          <div>Tiếp nhận: {s.opened_by_name}</div>
+          <div className="r-hr" />
+          {bill.items.map((it) => (
+            <div key={it.id} className="r-item">
+              <div>{it.name}</div>
+              <div className="r-row"><span>{it.qty} x {money(it.price)}</span><span>{money(it.qty * it.price)}</span></div>
+            </div>
+          ))}
+          <div className="r-hr" />
+          <div className="r-row"><span>Tạm tính</span><span>{money(sub)}</span></div>
+          {disc > 0 && <div className="r-row"><span>Giảm giá</span><span>-{money(disc)}</span></div>}
+          <div className="r-row r-total"><span>TỔNG CỘNG</span><span>{money(sub - disc)}</span></div>
+          <div className="r-hr" />
+          <div className="r-center">Cảm ơn quý khách! 감사합니다</div>
         </div>
       )}
 

@@ -236,6 +236,20 @@ table.tbl tr:last-child td { border-bottom: none; }
   .print-only { display: block !important; }
   .qr-sheet { grid-template-columns: repeat(3, 1fr) !important; }
   .qr-card { break-inside: avoid; }
+  html, body { font-size: 12px !important; }
+}
+
+/* Hoá đơn in: khổ giấy in nhiệt 80mm (vùng in ~72mm), chữ nhỏ riêng cho bản in */
+.receipt { width: 72mm; max-width: 100%; margin: 0 auto; font-family: 'Courier New', monospace; font-size: 12px; line-height: 1.35; color: #000; }
+.receipt .r-name { text-align: center; font-size: 16px; font-weight: 700; margin-bottom: 2px; }
+.receipt .r-center { text-align: center; }
+.receipt .r-bold { font-weight: 700; margin: 2px 0; }
+.receipt .r-hr { border-top: 1px dashed #000; margin: 5px 0; }
+.receipt .r-item { margin-bottom: 3px; word-break: break-word; }
+.receipt .r-row { display: flex; justify-content: space-between; gap: 6px; }
+.receipt .r-total { font-weight: 700; font-size: 14px; margin-top: 2px; }
+@media print {
+  @page { margin: 3mm; }
 }
 .print-only { display: none; }
 .qr-sheet { display: grid; gap: 16px; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); }
@@ -264,3 +278,5 @@ table.tbl tr:last-child td { border-bottom: none; }
 .g-nav button { white-space: nowrap; line-height: 1.2; }
 .g-nav .nav-ic { display: block; font-size: 20px; }
 @media (max-width: 380px) { .g-nav button { font-size: 14.5px; } }
+.show-m { display: none !important; }
+@media (max-width: 640px) { .show-m { display: flex !important; } }

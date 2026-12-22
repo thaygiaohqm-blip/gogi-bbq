@@ -62,11 +62,13 @@ Mục **Phản ánh** gồm 4 khay: chất lượng đồ ăn, không gian, thá
 
 Thông tin khách được lưu trên trình duyệt của chính điện thoại đã quét.
 
-**Nhân viên** (chỉ xem được Bàn & Bill, Bill hôm nay)
+**Nhân viên** (chỉ xem được Bàn & Bill, Bill hôm nay, Lịch làm)
 
 Sơ đồ 20 bàn tự cập nhật mỗi 3 giây. Khi có order mới, máy phát âm báo "ting ting", hiện thông báo và thẻ bàn nhấp nháy.
 
 Trong từng bàn, nhân viên thêm hoặc bớt món, sửa số lượng, ghi chú, giảm giá, in bill, chuyển bàn, huỷ bàn và bấm **Đã thanh toán**.
+
+Mục **Lịch làm** cho nhân viên xem ca làm của mình và của mọi người theo tháng, không hiện lương.
 
 Nếu nhân viên đã đăng nhập mà quét QR (hoặc bấm Mở bàn), bill ghi nhân viên đó là **người tiếp nhận**. Mỗi lượt gọi món cũng ghi rõ người order là Khách hay tên nhân viên.
 

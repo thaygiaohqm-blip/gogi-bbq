@@ -658,6 +658,18 @@ on('PATCH', 'admin/shifts/:id', async ({ user, params, body }) => {
 });
 on('DELETE', 'admin/shifts/:id', async ({ user, params }) => { requireAdmin(user); await (await getDb()).prepare('DELETE FROM work_shifts WHERE id=?').run(int(params.id)); return { ok: true }; });
 
+/* ---------- Nhân viên: xem lịch làm (không có lương) ---------- */
+on('GET', 'staff/schedule', async ({ user, query }) => {
+  requireUser(user);
+  const db = await getDb();
+  const month = /^\d{4}-\d{2}$/.test(query.get('month') || '') ? query.get('month') : (() => { const p = vnParts(now()); return `${p.y}-${pad(p.m + 1)}`; })();
+  const shifts = await db.prepare(`SELECT w.id, w.user_id, w.date, w.shift_type_id, w.status, t.name shift_name, t.start_time, t.end_time
+      FROM work_shifts w LEFT JOIN shift_types t ON t.id=w.shift_type_id WHERE w.date LIKE ? ORDER BY w.date, t.start_time`).all(month + '%');
+  const users = await db.prepare('SELECT id, name, avatar, role FROM users WHERE active=1 ORDER BY role DESC, id').all();
+  const shiftTypes = await db.prepare('SELECT id, name, start_time, end_time FROM shift_types ORDER BY start_time').all();
+  return { month, me: user.id, shifts, users, shiftTypes };
+});
+
 /* ---------- Quản lý: phản ánh ---------- */
 on('GET', 'admin/feedback', async ({ user }) => {
   requireAdmin(user);
