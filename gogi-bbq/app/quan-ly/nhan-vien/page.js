@@ -34,7 +34,7 @@ export default function Staff() {
     if (edit.id) await api(`admin/users/${edit.id}`, { method: 'PATCH', body });
     else await api('admin/users', { method: 'POST', body });
     setEdit(null);
-  }, edit?.id ? 'Đã lưu' : `Đã cấp quyền cho ${edit?.email}. Người này vào trang Đăng nhập, nhập email để tự tạo mật khẩu.`);
+  }, edit?.id ? 'Đã lưu' : `Đã cấp quyền cho ${edit?.email}. Người này vào trang Đăng nhập, nhập tên đăng nhập để tự tạo mật khẩu.`);
 
   const [y, m] = month.split('-').map(Number);
   const days = new Date(y, m, 0).getDate();
@@ -48,7 +48,7 @@ export default function Staff() {
     <div>
       <div className="page-head">
         <h1>👩‍🍳 Nhân viên & ca làm</h1>
-        <button className="btn green" onClick={() => setEdit({ email: '', name: '', role: 'staff', phone: '', shift_rate: '', avatar: '' })}>+ Cấp quyền bằng email</button>
+        <button className="btn green" onClick={() => setEdit({ email: '', name: '', role: 'staff', phone: '', shift_rate: '', avatar: '' })}>+ Thêm nhân viên</button>
       </div>
       <div className="tabs mb">
         {[['list', '👥 Danh sách'], ['cal', '📅 Lịch làm'], ['pay', '💵 Bảng lương'], ['types', '⚙️ Thiết lập ca & lương']].map(([k, l]) => (
@@ -146,14 +146,14 @@ export default function Staff() {
             <Avatar user={edit} size="lg" />
             <label className="btn white sm">📷 Ảnh đại diện<input type="file" accept="image/*" hidden onChange={async (e) => e.target.files[0] && setEdit({ ...edit, avatar: await resizeImage(e.target.files[0], 200) })} /></label>
           </div>
-          <div className="field"><label>Email đăng nhập</label><input type="email" value={edit.email} disabled={!!edit.id} onChange={(e) => setEdit({ ...edit, email: e.target.value })} placeholder="nhanvien@gmail.com" /></div>
+          <div className="field"><label>Tên đăng nhập (hoặc email)</label><input type="text" autoCapitalize="none" autoCorrect="off" spellCheck={false} value={edit.email} disabled={!!edit.id} onChange={(e) => setEdit({ ...edit, email: e.target.value.trim() })} placeholder="Vd: NguyenvanA" /><span className="tiny muted">Viết liền, không dấu. Không phân biệt chữ hoa/thường.</span></div>
           <div className="field"><label>Họ tên</label><input value={edit.name} onChange={(e) => setEdit({ ...edit, name: e.target.value })} /></div>
           <div className="row">
             <div className="field grow"><label>Quyền</label><select value={edit.role} onChange={(e) => setEdit({ ...edit, role: e.target.value })}><option value="staff">Nhân viên (chỉ xem bàn & bill)</option><option value="admin">Quản lý (toàn quyền)</option></select></div>
             <div className="field grow"><label>Số điện thoại</label><input value={edit.phone || ''} onChange={(e) => setEdit({ ...edit, phone: e.target.value })} /></div>
           </div>
           <div className="field"><label>Lương riêng theo giờ (để trống = theo mức của ca)</label><input type="number" step="1000" value={edit.shift_rate} onChange={(e) => setEdit({ ...edit, shift_rate: e.target.value })} /></div>
-          {!edit.id && <p className="tiny muted">Sau khi cấp quyền, người này mở trang Đăng nhập, nhập email này và tự tạo mật khẩu ở lần đầu.</p>}
+          {!edit.id && <p className="tiny muted">Sau khi cấp quyền, người này mở trang Đăng nhập, nhập tên đăng nhập này và tự tạo mật khẩu ở lần đầu.</p>}
         </div>}
       </Modal>
 

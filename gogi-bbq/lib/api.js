@@ -189,7 +189,7 @@ on('POST', 'auth/login', async ({ body }) => {
   const db = await getDb();
   const email = str(body.email, 200).toLowerCase();
   const u = await db.prepare('SELECT * FROM users WHERE email=? AND active=1').get(email);
-  if (!u) fail(400, 'Email này chưa được quản lý cấp quyền');
+  if (!u) fail(400, 'Tên đăng nhập / email này chưa được quản lý cấp quyền');
   if (!u.password_hash) return { needSetup: true };
   if (!bcrypt.compareSync(String(body.password || ''), u.password_hash)) fail(400, 'Mật khẩu không đúng');
   await createSession(u.id);
@@ -567,8 +567,9 @@ on('POST', 'admin/users', async ({ user, body }) => {
   requireAdmin(user);
   const db = await getDb();
   const email = str(body.email, 200).toLowerCase();
-  if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) fail(400, 'Email không hợp lệ');
-  if (await db.prepare('SELECT 1 FROM users WHERE email=?').get(email)) fail(400, 'Email này đã có trong danh sách');
+  // Chấp nhận email hoặc tên đăng nhập viết liền không dấu (vd: nguyenvana)
+  if (!/^[a-z0-9._@+-]{3,100}$/.test(email)) fail(400, 'Tên đăng nhập chỉ gồm chữ không dấu, số, dấu chấm, gạch dưới, viết liền (ít nhất 3 ký tự), hoặc là một email');
+  if (await db.prepare('SELECT 1 FROM users WHERE email=?').get(email)) fail(400, 'Tên đăng nhập / email này đã có trong danh sách');
   await db.prepare('INSERT INTO users(email,name,role,avatar,phone,shift_rate,created_at) VALUES(?,?,?,?,?,?,?)')
     .run(email, str(body.name, 100) || email.split('@')[0], body.role === 'admin' ? 'admin' : 'staff', str(body.avatar, 300000) || null, str(body.phone, 20), int(body.shift_rate) || null, now());
   return { ok: true };
