@@ -103,6 +103,14 @@ CREATE INDEX IF NOT EXISTS idx_orders_seen ON orders(seen);
 CREATE INDEX IF NOT EXISTS idx_orders_accepted ON orders(accepted_at);
 CREATE INDEX IF NOT EXISTS idx_sessions_user ON sessions(user_id);
 CREATE INDEX IF NOT EXISTS idx_ws_date ON work_shifts(date);
+-- Khách bấm nút gọi nhân viên / nhắc mang món
+CREATE TABLE IF NOT EXISTS guest_calls (
+  id BIGSERIAL PRIMARY KEY, session_id BIGINT, table_id BIGINT, kind TEXT, created_at BIGINT, device_key TEXT,
+  handled_by BIGINT, handled_at BIGINT
+);
+CREATE INDEX IF NOT EXISTS idx_calls_session ON guest_calls(session_id, kind);
+CREATE INDEX IF NOT EXISTS idx_calls_pending ON guest_calls(handled_by);
+CREATE INDEX IF NOT EXISTS idx_calls_handled ON guest_calls(handled_at);
 `;
 
 export const DEFAULT_SETTINGS = {
@@ -280,25 +288,27 @@ export function billCode(id, ts = Date.now()) {
   return `GG${ymd}-${String(id).padStart(5, '0')}`;
 }
 
-const SERIAL_TABLES = ['users', 'categories', 'inventory', 'inventory_log', 'dishes', 'tables', 'table_sessions', 'orders', 'order_items', 'feedback', 'shift_types', 'work_shifts'];
+const SERIAL_TABLES = ['users', 'categories', 'inventory', 'inventory_log', 'dishes', 'tables', 'table_sessions', 'orders', 'order_items', 'feedback', 'shift_types', 'work_shifts', 'guest_calls'];
 
 // Tạo bảng + dữ liệu mẫu lần đầu. q(text, params) chạy trên một kết nối riêng.
+// Toàn bộ nằm trong 1 giao dịch với khoá pg_advisory_xact_lock: khoá tự nhả khi giao dịch kết thúc,
+// nên vẫn đúng khi đi qua cổng gộp kết nối (pooler) của Neon. Nhiều máy chủ khởi động cùng lúc thì chỉ một máy tạo dữ liệu.
 async function init(q) {
-  await q('SELECT pg_advisory_lock(424242)'); // nhiều máy chủ khởi động cùng lúc thì chỉ một máy tạo dữ liệu
+  await q('BEGIN');
   try {
+    await q("SET LOCAL lock_timeout = '20s'");
+    await q('SELECT pg_advisory_xact_lock(7311)');
     await q(SCHEMA);
     const r = await q('SELECT COUNT(*) AS c FROM users');
     if (Number(r.rows[0].c) === 0) {
-      await q('BEGIN');
-      try {
-        for (const st of buildSeed()) await q(toPg(st.sql), cleanArgs(st.args));
-        // Dữ liệu mẫu có sẵn id → đặt lại bộ đếm id tự tăng
-        for (const t of SERIAL_TABLES) await q(`SELECT setval(pg_get_serial_sequence('${t}','id'), GREATEST((SELECT COALESCE(MAX(id),0) FROM ${t}),1))`);
-        await q('COMMIT');
-      } catch (e) { await q('ROLLBACK').catch(() => {}); throw e; }
+      for (const st of buildSeed()) await q(toPg(st.sql), cleanArgs(st.args));
+      // Dữ liệu mẫu có sẵn id → đặt lại bộ đếm id tự tăng
+      for (const t of SERIAL_TABLES) await q(`SELECT setval(pg_get_serial_sequence('${t}','id'), GREATEST((SELECT COALESCE(MAX(id),0) FROM ${t}),1))`);
     }
-  } finally {
-    await q('SELECT pg_advisory_unlock(424242)').catch(() => {});
+    await q('COMMIT');
+  } catch (e) {
+    await q('ROLLBACK').catch(() => {});
+    throw e;
   }
 }
 
@@ -309,7 +319,10 @@ async function backend() {
   let be;
   if (url) {
     const local = /localhost|127\.0\.0\.1/.test(url);
-    const pool = new pg.Pool({ connectionString: url, max: 3, idleTimeoutMillis: 10000, ssl: local ? false : { rejectUnauthorized: false } });
+    const pool = new pg.Pool({
+      connectionString: url, max: 6, idleTimeoutMillis: 10000, connectionTimeoutMillis: 15000,
+      statement_timeout: 20000, query_timeout: 25000, ssl: local ? false : { rejectUnauthorized: false },
+    });
     pool.on('error', () => {});
     be = {
       query: (text, params) => pool.query(text, params),
@@ -346,7 +359,7 @@ async function backend() {
       query: (t, p) => run(db, t, p),
       tx: (fn) => db.transaction((tx) => fn((t, p) => run(tx, t, p))),
       init: () => init((t, p) => {
-        if (/^\s*(BEGIN|COMMIT|ROLLBACK)|pg_advisory/i.test(t)) return Promise.resolve({ rows: [] }); // PGlite chạy một mình
+        if (/^\s*(BEGIN|COMMIT|ROLLBACK|SET LOCAL)|pg_advisory/i.test(t)) return Promise.resolve({ rows: [] }); // PGlite chạy một mình
         return run(db, t, p);
       }),
     };

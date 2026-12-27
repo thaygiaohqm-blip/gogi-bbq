@@ -2,12 +2,21 @@
 import { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
 
 export async function api(path, { method = 'GET', body } = {}) {
-  const res = await fetch('/api/' + path, {
-    method,
-    headers: body ? { 'Content-Type': 'application/json' } : undefined,
-    body: body ? JSON.stringify(body) : undefined,
-    cache: 'no-store',
-  });
+  // Không chờ mãi: quá 30 giây thì báo lỗi để người dùng bấm thử lại
+  const ctl = typeof AbortController !== 'undefined' ? new AbortController() : null;
+  const timer = ctl && setTimeout(() => ctl.abort(), 30000);
+  let res;
+  try {
+    res = await fetch('/api/' + path, {
+      method,
+      headers: body ? { 'Content-Type': 'application/json' } : undefined,
+      body: body ? JSON.stringify(body) : undefined,
+      cache: 'no-store',
+      signal: ctl?.signal,
+    });
+  } catch (e) {
+    throw new Error(e?.name === 'AbortError' ? 'Máy chủ phản hồi quá lâu, vui lòng thử lại' : 'Mất kết nối mạng, vui lòng thử lại');
+  } finally { if (timer) clearTimeout(timer); }
   const data = await res.json().catch(() => ({}));
   if (!res.ok) {
     const err = new Error(data.error || 'Có lỗi xảy ra');

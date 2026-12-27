@@ -101,6 +101,13 @@ async function isMember(db, s, deviceKey) {
   return !!(await db.prepare('SELECT 1 FROM session_devices WHERE session_id=? AND device_key=?').get(s.id, deviceKey));
 }
 
+/* Khách gọi nhân viên / nhắc mang món */
+const CALL_KINDS = { call: { label: 'Gọi nhân viên', cooldown: 60e3 }, remind: { label: 'Nhắc mang món', cooldown: 120e3 } };
+async function recentCalls(db, sessionId) {
+  return await db.prepare(`SELECT c.id, c.kind, c.created_at, c.handled_at, u.name AS handled_name FROM guest_calls c
+      LEFT JOIN users u ON u.id=c.handled_by WHERE c.session_id=? AND c.created_at > ? ORDER BY c.id DESC LIMIT 4`).all(sessionId, now() - 15 * 60e3);
+}
+
 async function guestState(db, body, user, allowClaim) {
   await sweep(db);
   const table = await getTable(db, body.tableId);
@@ -134,7 +141,7 @@ async function guestState(db, body, user, allowClaim) {
   }
   const bill = await billOf(db, s.id);
   return {
-    ...base, status: 'mine', session: await sessionInfo(db, s), bill,
+    ...base, status: 'mine', session: await sessionInfo(db, s), bill, calls: await recentCalls(db, s.id),
     autoResetAt: bill.items.length ? null : s.opened_at + resetMin * 60e3,
   };
 }
@@ -281,6 +288,33 @@ on('POST', 'guest/order', async ({ user, body }) => {
   });
 });
 
+on('POST', 'guest/call', async ({ user, body }) => {
+  const kind = CALL_KINDS[body.kind] ? body.kind : 'call';
+  return await withTx(async (db) => {
+    const st = await guestState(db, body, user, false);
+    if (st.status !== 'mine') fail(409, 'Bạn cần là khách của bàn này mới gọi được nhân viên');
+    const sid = st.session.id;
+    if (kind === 'remind' && !st.bill.items.length) fail(400, 'Bàn chưa gọi món nào để nhắc');
+    const last = await db.prepare('SELECT created_at, handled_by FROM guest_calls WHERE session_id=? AND kind=? ORDER BY id DESC LIMIT 1').get(sid, kind);
+    if (last && !last.handled_by) return { ok: true, already: true, calls: st.calls }; // đang chờ nhân viên, không gửi trùng
+    if (last && now() - last.created_at < CALL_KINDS[kind].cooldown) {
+      fail(429, `Bạn vừa ${CALL_KINDS[kind].label.toLowerCase()}, vui lòng chờ ${Math.ceil((CALL_KINDS[kind].cooldown - (now() - last.created_at)) / 1000)} giây nữa nhé`);
+    }
+    await db.prepare('INSERT INTO guest_calls(session_id,table_id,kind,created_at,device_key) VALUES(?,?,?,?,?)').run(sid, st.table.id, kind, now(), str(body.deviceKey, 64));
+    return { ok: true, calls: await recentCalls(db, sid) };
+  });
+});
+on('POST', 'staff/calls/:id/accept', async ({ user, params }) => {
+  requireUser(user);
+  return await withTx(async (db) => {
+    const c = await db.prepare('SELECT * FROM guest_calls WHERE id=?').get(int(params.id));
+    if (!c) fail(404, 'Không tìm thấy yêu cầu');
+    if (c.handled_by && c.handled_by !== user.id) return { ok: false, takenBy: await userName(db, c.handled_by) };
+    if (!c.handled_by) await db.prepare('UPDATE guest_calls SET handled_by=?, handled_at=? WHERE id=?').run(user.id, now(), c.id);
+    return { ok: true };
+  });
+});
+
 on('POST', 'guest/feedback', async ({ user, body }) => {
   const db = await getDb();
   const s = await db.prepare('SELECT * FROM table_sessions WHERE id=?').get(int(body.sessionId));
@@ -328,7 +362,14 @@ on('GET', 'staff/tables', async ({ user }) => {
   const accepted = await db.prepare(`SELECT o.id, o.accepted_at, s.table_id, u.name AS by_name FROM orders o
       JOIN table_sessions s ON s.id=o.session_id LEFT JOIN users u ON u.id=o.accepted_by
       WHERE o.accepted_at > ? ORDER BY o.accepted_at`).all(now() - 20e3);
-  return { tables, notifications, accepted, now: now() };
+  // Khách gọi nhân viên / nhắc mang món đang chờ, và các yêu cầu vừa có người nhận
+  const calls = await db.prepare(`SELECT c.id, c.kind, c.created_at, c.table_id,
+      (SELECT MAX(created_at) FROM orders WHERE session_id=c.session_id) AS last_order_at
+      FROM guest_calls c JOIN table_sessions s ON s.id=c.session_id
+      WHERE c.handled_by IS NULL AND s.status='open' ORDER BY c.id`).all();
+  const handledCalls = await db.prepare(`SELECT c.id, c.kind, c.handled_at, c.table_id, u.name AS by_name FROM guest_calls c
+      LEFT JOIN users u ON u.id=c.handled_by WHERE c.handled_at > ? ORDER BY c.handled_at`).all(now() - 20e3);
+  return { tables, notifications, accepted, calls, handledCalls, now: now() };
 });
 
 // Nhân viên bấm "Nhận phục vụ": thông báo giữa màn hình tắt ở mọi máy, mọi máy thấy ai đã nhận
@@ -357,10 +398,13 @@ async function tableDetail(db, tableId) {
   await sweep(db);
   const t = await getTable(db, tableId);
   const s = await currentSession(db, t);
-  const resetMin = int((await getSettings(db)).auto_reset_minutes, 20);
-  if (!s) return { table: { id: t.id, name: t.name, seats: t.seats }, session: null };
+  const st = await getSettings(db);
+  const resetMin = int(st.auto_reset_minutes, 20);
+  // Kèm mã QR của bàn để nhân viên mở cho khách quét ngay trên trang bàn
+  const table = { id: t.id, name: t.name, seats: t.seats, token: t.token, qrBase: st.public_base_url || '' };
+  if (!s) return { table, session: null };
   const bill = await billOf(db, s.id);
-  return { table: { id: t.id, name: t.name, seats: t.seats }, session: await sessionInfo(db, s), bill, autoResetAt: bill.items.length ? null : s.opened_at + resetMin * 60e3 };
+  return { table, session: await sessionInfo(db, s), bill, autoResetAt: bill.items.length ? null : s.opened_at + resetMin * 60e3 };
 }
 async function staffSession(db, tableId) {
   const t = await getTable(db, tableId);

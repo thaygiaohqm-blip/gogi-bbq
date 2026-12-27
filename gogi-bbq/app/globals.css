@@ -139,7 +139,7 @@ table.tbl tr:last-child td { border-bottom: none; }
 .auth-box { max-width: 420px; margin: 40px auto; padding: 0 16px; }
 
 /* ---------- Guest ordering ---------- */
-.g-wrap { max-width: 720px; margin: 0 auto; padding-bottom: 170px; }
+.g-wrap { max-width: 720px; margin: 0 auto; padding-bottom: 240px; }
 .g-head { background: var(--green); color: #fff; padding: 14px 16px 18px; border-bottom: 3px solid var(--brown-d); border-radius: 0 0 26px 26px; position: relative; }
 .g-head .name { color: var(--yellow); font-size: 24px; font-weight: 800; text-shadow: 0 2px 0 var(--brown-d); line-height: 1.1; }
 .g-table-pill { white-space: nowrap; flex-shrink: 0; background: var(--yellow); color: var(--brown-d); border: 2px solid var(--brown-d); border-radius: 999px; padding: 4px 14px; font-weight: 800; font-size: 18px; box-shadow: 0 3px 0 var(--brown-d); }
@@ -295,3 +295,20 @@ table.tbl tr:last-child td { border-bottom: none; }
 @keyframes pop-pulse { 50% { background: var(--green); } }
 @keyframes acc-fade { 0% { opacity: 0; transform: scale(.9); } 8% { opacity: 1; transform: none; } 70% { opacity: 1; } 100% { opacity: 0; } }
 @media print { .order-pop-wrap, .acc-flash-wrap { display: none !important; } }
+
+/* Mã QR trong trang bàn */
+.qr-mini { display: flex; gap: 14px; align-items: center; }
+.qr-mini img { width: 120px; height: 120px; border-radius: 12px; border: 3px solid var(--yellow); cursor: zoom-in; flex-shrink: 0; }
+@media (max-width: 400px) { .qr-mini img { width: 96px; height: 96px; } }
+
+/* Nút gọi nhân viên / nhắc mang món ở màn hình khách */
+.call-row { display: flex; gap: 8px; margin-bottom: 8px; }
+.call-btn { flex: 1; border: 3px solid var(--yellow); background: var(--yellow); color: var(--brown-d); font-family: inherit; font-weight: 800; font-size: 17px; border-radius: 16px; padding: 8px 6px; cursor: pointer; box-shadow: 0 3px 0 rgba(0,0,0,.25); white-space: nowrap; }
+.call-btn.remind { background: #fff; }
+.call-btn:active { transform: translateY(2px); box-shadow: none; }
+.call-btn:disabled { opacity: .55; cursor: default; }
+.call-note { background: rgba(255,255,255,.14); border-radius: 12px; padding: 6px 10px; margin-bottom: 8px; font-size: 15px; font-weight: 600; }
+.call-note.done { background: var(--green); }
+@media (max-width: 380px) { .call-btn { font-size: 15px; } }
+.order-pop-item.call-item { border-color: var(--yellow); background: var(--yellow-l); }
+.order-pop-item.call-item.remind { border-color: var(--red); background: #fff1ec; }

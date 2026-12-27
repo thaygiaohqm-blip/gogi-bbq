@@ -32,6 +32,7 @@ export default function GuestTable({ params }) {
   const [noteFor, setNoteFor] = useState(null);
   const [sending, setSending] = useState(false);
   const [joining, setJoining] = useState(false);
+  const [calling, setCalling] = useState('');
   const [now, setNow] = useState(Date.now());
   const keyRef = useRef('');
   const lastKey = `gogi_last_${tableId}`;
@@ -207,6 +208,21 @@ export default function GuestTable({ params }) {
   const shown = menu.categories.filter((c) => cat === 'all' || String(c.id) === cat);
   const resetLeft = st.autoResetAt ? Math.max(0, Math.ceil((st.autoResetAt - now) / 60000)) : null;
 
+  // Nút gọi nhân viên / nhắc mang món
+  const sendCall = async (kind) => {
+    setCalling(kind);
+    try {
+      const r = await api('guest/call', { method: 'POST', body: { tableId, token, deviceKey: keyRef.current, kind } });
+      setSt((x) => ({ ...x, calls: r.calls || x.calls }));
+      toast(r.already ? 'Nhân viên đã nhận được yêu cầu, sẽ tới ngay ạ!' : kind === 'call' ? '🔔 Đã gọi nhân viên, vui lòng chờ trong giây lát!' : '⏰ Đã nhắc nhân viên mang món ra cho bàn mình!', 'ok');
+    } catch (e) { toast(e.message, 'err'); } finally { setCalling(''); }
+  };
+  const lastCall = (st.calls || [])[0];
+  const callLabel = (k) => (k === 'remind' ? 'nhắc mang món' : 'gọi nhân viên');
+  const callNote = !lastCall ? null : !lastCall.handled_at
+    ? { text: `⏳ Đã ${callLabel(lastCall.kind)} lúc ${fmtTime(lastCall.created_at)}, nhân viên sẽ tới ngay…` }
+    : now - lastCall.handled_at < 3 * 60e3 ? { done: true, text: `✅ ${lastCall.handled_name || 'Nhân viên'} đã nhận, đang tới bàn mình!` } : null;
+
   return (
     <div className="g-wrap">
       {header}
@@ -296,6 +312,11 @@ export default function GuestTable({ params }) {
       {/* Thanh bill luôn nổi ở dưới */}
       <div className="bill-bar">
         <div className="bill-bar-in">
+          {callNote && <div className={'call-note' + (callNote.done ? ' done' : '')}>{callNote.text}</div>}
+          <div className="call-row">
+            <button className="call-btn" disabled={!!calling} onClick={() => sendCall('call')}>🔔 Gọi nhân viên</button>
+            <button className="call-btn remind" disabled={!!calling || !hasOrdered} onClick={() => sendCall('remind')}>⏰ Nhắc mang món</button>
+          </div>
           <div className="row between">
             <div>
               <div className="tiny" style={{ opacity: .8 }}>Tổng bill hiện tại</div>

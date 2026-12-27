@@ -47,13 +47,13 @@ export default function Shell({ children }) {
     try {
       const r = await api('staff/tables');
       setLive(r);
-      const ids = new Set(r.notifications.map((n) => n.id));
+      const ids = new Set([...r.notifications.map((n) => 'o' + n.id), ...(r.calls || []).map((c) => 'c' + c.id)]);
       if (seen.current) {
-        const fresh = r.notifications.filter((n) => !seen.current.has(n.id));
+        const fresh = [...ids].filter((k) => !seen.current.has(k));
         if (fresh.length && localStorage.getItem('gogi_sound') !== '0') playDing();
       }
       seen.current = ids;
-      const acc = r.accepted || [];
+      const acc = [...(r.accepted || []).map((a) => ({ ...a, id: 'o' + a.id })), ...(r.handledCalls || []).map((c) => ({ ...c, id: 'c' + c.id }))];
       if (shownAcc.current) {
         const freshAcc = acc.filter((a) => !shownAcc.current.has(a.id));
         if (freshAcc.length) {
@@ -87,7 +87,20 @@ export default function Shell({ children }) {
     setTaking(0);
     refresh();
   };
-  const pending = [...notifs].reverse(); // order cũ nhất lên trước
+  const acceptCall = async (c) => {
+    setTaking('c' + c.id);
+    try {
+      const r = await api(`staff/calls/${c.id}/accept`, { method: 'POST' });
+      if (r.takenBy) toast(`${r.takenBy} đã nhận yêu cầu này trước rồi`, 'err');
+    } catch (e) { toast(e.message, 'err'); }
+    setTaking(0);
+    refresh();
+  };
+  // Order mới và yêu cầu của khách, cái cũ nhất lên trước
+  const pending = [
+    ...notifs.map((n) => ({ ...n, type: 'order', key: 'o' + n.id })),
+    ...(live?.calls || []).map((c) => ({ ...c, type: 'call', key: 'c' + c.id })),
+  ].sort((a, b) => a.created_at - b.created_at);
   const markAll = async () => { await api('staff/notifications/seen-all', { method: 'POST' }); refresh(); };
   const toggleSound = () => { const v = !sound; setSound(v); localStorage.setItem('gogi_sound', v ? '1' : '0'); if (v) playDing(); };
 
@@ -129,10 +142,20 @@ export default function Shell({ children }) {
       {pending.length > 0 && (
         <div className="overlay order-pop-wrap">
           <div className="order-pop">
-            <div className="order-pop-head">🔔 Có order mới{pending.length > 1 ? ` (${pending.length})` : ''}</div>
+            <div className="order-pop-head">🔔 {pending.every((p) => p.type === 'call') ? 'Khách đang gọi' : 'Có order mới'}{pending.length > 1 ? ` (${pending.length})` : ''}</div>
             <div className="order-pop-list">
-              {pending.map((n) => (
-                <div key={n.id} className="order-pop-item">
+              {pending.map((n) => n.type === 'call' ? (
+                <div key={n.key} className={'order-pop-item call-item' + (n.kind === 'remind' ? ' remind' : '')}>
+                  <div className="row between"><b className="order-pop-table">Bàn {n.table_id}</b><span className="small muted">{fmtTime(n.created_at)}</span></div>
+                  <div className="order-pop-line">{n.kind === 'remind' ? '⏰ Khách nhắc mang món ra' : '🔔 Khách gọi nhân viên tới bàn'}</div>
+                  {n.kind === 'remind' && n.last_order_at && <div className="small muted">Lượt gọi món gần nhất lúc {fmtTime(n.last_order_at)} ({Math.max(1, Math.round((Date.now() - n.last_order_at) / 60000))} phút trước)</div>}
+                  <div className="row mt">
+                    <button className="btn green lg grow" disabled={taking === n.key} onClick={() => acceptCall(n)}>🙋 {n.kind === 'remind' ? 'Tôi mang ra ngay' : 'Tôi tới ngay'}</button>
+                    <Link className="btn white" href={`/quan-ly/ban/${n.table_id}`}>Xem bill</Link>
+                  </div>
+                </div>
+              ) : (
+                <div key={n.key} className="order-pop-item">
                   <div className="row between"><b className="order-pop-table">Bàn {n.table_id}</b><span className="small muted">{fmtTime(n.created_at)}</span></div>
                   {n.items.map((i, k) => <div key={k} className="order-pop-line">{i.qty} × {i.name}{i.note && <span className="muted"> ({i.note})</span>}</div>)}
                   {n.note && <div className="small" style={{ color: 'var(--brown)', fontWeight: 700 }}>📝 {n.note}</div>}
@@ -148,7 +171,7 @@ export default function Shell({ children }) {
       )}
       {accFlash.length > 0 && (
         <div className="acc-flash-wrap">
-          {accFlash.map((a) => <div key={a.key} className="acc-flash">✅ <b>{a.by_name || 'Nhân viên'}</b> đã nhận phục vụ <b>Bàn {a.table_id}</b></div>)}
+          {accFlash.map((a) => <div key={a.key} className="acc-flash">✅ <b>{a.by_name || 'Nhân viên'}</b> {a.kind === 'remind' ? 'đang mang món ra' : a.kind === 'call' ? 'đang tới' : 'đã nhận phục vụ'} <b>Bàn {a.table_id}</b></div>)}
         </div>
       )}
       {bellOpen && (

@@ -3,6 +3,7 @@ import { use, useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useShell } from '@/components/shell-ctx';
+import QRCode from 'qrcode';
 import { api, money, fmtTime, fmtDateTime, Modal, useToast, usePolling, DishPic } from '@/components/ui';
 
 export default function TableDetail({ params }) {
@@ -22,6 +23,7 @@ export default function TableDetail({ params }) {
   const [moveTo, setMoveTo] = useState('');
   const [busy, setBusy] = useState(false);
   const sessionRef = useRef(null);
+  const [qr, setQr] = useState(null); // { url, img }
 
   const apply = (r) => {
     setD(r);
@@ -34,6 +36,13 @@ export default function TableDetail({ params }) {
   const load = () => api(`staff/tables/${id}`).then(apply).catch((e) => toast(e.message, 'err'));
   usePolling(load, 3000, [id]);
   useEffect(() => { api('menu').then(setMenu); }, []);
+  // Mã QR gọi món của bàn (giống mục "Mã QR các bàn")
+  const qrToken = d?.table?.token, qrBase = d?.table?.qrBase;
+  useEffect(() => {
+    if (!qrToken) return;
+    const url = `${(qrBase || window.location.origin).replace(/\/$/, '')}/ban/${id}?k=${qrToken}`;
+    QRCode.toDataURL(url, { width: 480, margin: 1, color: { dark: '#4e2e19', light: '#ffffff' } }).then((img) => setQr({ url, img }));
+  }, [qrToken, qrBase, id]);
 
   // Mở bill = nhân viên đã thấy order mới
 
@@ -151,6 +160,19 @@ export default function TableDetail({ params }) {
               <button className="btn green lg block mt no-print" disabled={busy || !bill.items.length} onClick={() => setModal('pay')}>💰 Đã thanh toán</button>
             </div>
           )}
+          {qr && (
+            <div className="card qr-mini">
+              <img src={qr.img} alt={`Mã QR ${d.table.name}`} onClick={() => setModal('qr')} />
+              <div className="grow">
+                <h3 style={{ margin: 0 }}>📱 Mã QR gọi món</h3>
+                <p className="small muted" style={{ margin: '4px 0 8px' }}>Khách quét mã này để xem thực đơn và tự gọi món cho {d.table.name}.</p>
+                <div className="row wrap">
+                  <button className="btn sm" onClick={() => setModal('qr')}>🔍 Phóng to cho khách quét</button>
+                  <a className="btn white sm" href={qr.url} target="_blank" rel="noreferrer">Mở thử</a>
+                </div>
+              </div>
+            </div>
+          )}
         </div>
 
         {/* ----- Thêm món ----- */}
@@ -211,6 +233,9 @@ export default function TableDetail({ params }) {
         </div>
       )}
 
+      <Modal open={modal === 'qr'} onClose={() => setModal(null)} title={`📱 Mã QR ${d.table.name}`}>
+        {qr && <div className="center"><img src={qr.img} alt="QR" style={{ width: 'min(360px, 80vw)', borderRadius: 16, border: '4px solid var(--yellow)' }} /><p className="small muted">Mời khách mở camera điện thoại và quét mã này để gọi món.</p></div>}
+      </Modal>
       <Modal open={modal === 'pay'} onClose={() => setModal(null)} title="💰 Xác nhận thanh toán"
         footer={<><button className="btn white" onClick={() => setModal(null)}>Chưa</button><button className="btn green" disabled={busy} onClick={pay}>Đã nhận tiền</button></>}>
         <p>{d.table.name} · bill <b>{s?.bill_code}</b></p>
