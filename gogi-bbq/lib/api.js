@@ -1,6 +1,6 @@
 import bcrypt from 'bcryptjs';
 import crypto from 'crypto';
-import { getDb, withTx, getSettings, billCode, computePay, DEFAULT_SETTINGS } from './db';
+import { getDb, withTx, getSettings, clearSettingsCache, billCode, computePay, DEFAULT_SETTINGS } from './db';
 import { currentUser, createSession, destroySession } from './auth';
 
 class HttpError extends Error {
@@ -22,6 +22,9 @@ const str = (v, max = 500) => String(v ?? '').trim().slice(0, max);
 
 // Tự động reset bàn đã mở nhưng chưa gọi món sau N phút
 async function sweep(db) {
+  // Mỗi máy chủ chỉ dọn bàn quá hạn tối đa 30 giây một lần
+  if (Date.now() - (globalThis.__gogiSweep || 0) < 30e3) return;
+  globalThis.__gogiSweep = Date.now();
   const mins = int((await getSettings(db)).auto_reset_minutes, 20);
   const cutoff = now() - mins * 60e3;
   const idle = await db.prepare(`SELECT s.id, s.table_id FROM table_sessions s WHERE s.status='open' AND s.opened_at < ?
@@ -729,6 +732,7 @@ on('PUT', 'admin/settings', async ({ user, body }) => {
   const db = await getDb();
   const up = await db.prepare('INSERT INTO settings(key,value) VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value');
   for (const k of Object.keys(DEFAULT_SETTINGS)) if (body[k] !== undefined) await up.run(k, str(body[k], 500));
+  clearSettingsCache();
   return { ok: true, settings: await getSettings(db) };
 });
 on('POST', 'admin/clear-demo', async ({ user }) => {

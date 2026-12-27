@@ -111,7 +111,8 @@ export function usePolling(fn, ms, deps = []) {
   saved.current = fn;
   useEffect(() => {
     let alive = true;
-    const tick = () => alive && saved.current();
+    // Không làm mới khi màn hình đang ẩn (tắt màn hình, chuyển tab) để đỡ tốn lượt đọc dữ liệu
+    const tick = () => alive && document.visibilityState !== 'hidden' && saved.current();
     tick();
     const t = setInterval(tick, ms);
     const vis = () => document.visibilityState === 'visible' && tick();

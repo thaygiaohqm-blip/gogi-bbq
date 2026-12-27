@@ -71,6 +71,7 @@ CREATE TABLE IF NOT EXISTS order_items (
   id INTEGER PRIMARY KEY, order_id INTEGER, session_id INTEGER, dish_id INTEGER, name TEXT, price INTEGER, qty INTEGER, note TEXT
 );
 CREATE INDEX IF NOT EXISTS idx_oi_session ON order_items(session_id);
+CREATE INDEX IF NOT EXISTS idx_oi_order ON order_items(order_id);
 CREATE TABLE IF NOT EXISTS feedback (
   id INTEGER PRIMARY KEY, session_id INTEGER, bill_code TEXT, table_id INTEGER, created_at INTEGER,
   items TEXT, all_five INTEGER, is_read INTEGER DEFAULT 0
@@ -271,6 +272,13 @@ async function init(client) {
   // Ghi nhân viên đã bấm "Nhận phục vụ" cho từng lượt order
   if (!have.has('accepted_by')) await client.execute('ALTER TABLE orders ADD COLUMN accepted_by INTEGER');
   if (!have.has('accepted_at')) await client.execute('ALTER TABLE orders ADD COLUMN accepted_at INTEGER');
+  // Chỉ mục giúp mỗi lần làm mới màn hình chỉ đọc vài chục dòng thay vì quét cả bảng (tiết kiệm hạn mức Turso)
+  await client.executeMultiple(`
+    CREATE INDEX IF NOT EXISTS idx_orders_session ON orders(session_id, seen);
+    CREATE INDEX IF NOT EXISTS idx_orders_seen ON orders(seen);
+    CREATE INDEX IF NOT EXISTS idx_orders_accepted ON orders(accepted_at);
+    CREATE INDEX IF NOT EXISTS idx_sessions_user ON sessions(user_id);
+  `);
   const r = await client.execute('SELECT COUNT(*) c FROM users');
   if (Number(r.rows[0][0]) === 0) {
     try { await client.batch(buildSeed(), 'write'); } catch (e) {
@@ -311,11 +319,16 @@ export async function withTx(fn) {
   }
 }
 
+// Cài đặt ít khi đổi: giữ trong bộ nhớ 60 giây để không phải đọc lại ở mỗi lần làm mới màn hình
+export function clearSettingsCache() { globalThis.__gogiSettings = null; }
 export async function getSettings(db) {
+  const c = globalThis.__gogiSettings;
+  if (c && Date.now() - c.at < 60e3) return { ...c.v };
   const rows = await (db || (await getDb())).prepare('SELECT key,value FROM settings').all();
   const s = { ...DEFAULT_SETTINGS };
   for (const r of rows) s[r.key] = r.value;
-  return s;
+  globalThis.__gogiSettings = { at: Date.now(), v: s };
+  return { ...s };
 }
 
 // Dùng cho trang hiển thị: không làm sập trang khi chưa cấu hình cơ sở dữ liệu
