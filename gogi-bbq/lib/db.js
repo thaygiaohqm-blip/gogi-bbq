@@ -1,38 +1,53 @@
-import { createClient } from '@libsql/client';
+import pg from 'pg';
 import crypto from 'crypto';
 import bcrypt from 'bcryptjs';
 
 /*
- * Cơ sở dữ liệu: libSQL / Turso.
- *  - Trên Vercel (hoặc bất kỳ máy chủ nào): đặt TURSO_DATABASE_URL + TURSO_AUTH_TOKEN (cơ sở dữ liệu Turso online).
- *  - Chạy trên máy tính: không cần cấu hình gì, dữ liệu lưu vào file data/gogi.db.
+ * Cơ sở dữ liệu: PostgreSQL.
+ *  - Trên Vercel: dùng Neon (Vercel → Storage → Neon, gói Free). Vercel tự thêm biến DATABASE_URL.
+ *  - Chạy trên máy tính: không cần cài gì, dữ liệu lưu trong thư mục data/pgdata (PGlite).
  */
-// Vercel có thể thêm tiền tố vào tên biến (vd: STORAGE_TURSO_DATABASE_URL) nên tìm theo đuôi tên
-const envBySuffix = (suffix) => Object.entries(process.env).find(([k, v]) => k.endsWith(suffix) && v)?.[1];
-function dbUrl() {
-  const url = process.env.TURSO_DATABASE_URL || envBySuffix('TURSO_DATABASE_URL') || process.env.LIBSQL_URL ||
-    (String(process.env.DATABASE_URL || '').startsWith('libsql:') ? process.env.DATABASE_URL : '');
+// Vercel có thể thêm tiền tố vào tên biến (vd: STORAGE_DATABASE_URL) nên tìm theo đuôi tên
+function pgUrl() {
+  // Chỉ nhận địa chỉ PostgreSQL (postgres://…), bỏ qua biến cũ của Turso (libsql://…) nếu còn sót
+  const isPg = (v) => /^postgres(ql)?:\/\//.test(String(v || ''));
+  const names = ['DATABASE_URL', 'POSTGRES_URL'];
+  const url = names.map((n) => process.env[n]).find(isPg) ||
+    Object.entries(process.env).find(([k, v]) => names.some((n) => k.endsWith(n)) && isPg(v))?.[1];
   if (url) return url;
   if (process.env.VERCEL) {
-    throw new Error('Chưa cấu hình cơ sở dữ liệu: hãy thêm biến TURSO_DATABASE_URL và TURSO_AUTH_TOKEN trong Vercel → Settings → Environment Variables rồi Redeploy.');
+    throw new Error('Chưa kết nối cơ sở dữ liệu: vào Vercel → Storage → Create Database → chọn Neon (Free), nối với dự án gogi-bbq rồi Redeploy.');
   }
-  return 'file:' + (process.env.DB_PATH || 'data/gogi.db');
+  return '';
 }
 
-const toObj = (rs) => rs.rows.map((r) => Object.fromEntries(rs.columns.map((c, i) => [c, r[i]])));
+// Số nguyên lớn (BIGINT) và tổng tiền (NUMERIC) trả về dạng số JavaScript thay vì chuỗi
+pg.types.setTypeParser(20, (v) => (v === null ? null : Number(v)));
+pg.types.setTypeParser(1700, (v) => (v === null ? null : Number(v)));
 
-/* Lớp bọc nhỏ cho API giống better-sqlite3 nhưng bất đồng bộ: await db.prepare(sql).get/all/run(...args) */
+// Đổi dấu ? trong câu lệnh thành $1, $2… theo cú pháp PostgreSQL (bỏ qua ? nằm trong chuỗi '…')
+function toPg(sql) {
+  let n = 0, out = '', inStr = false;
+  for (const ch of sql) {
+    if (ch === "'") inStr = !inStr;
+    out += ch === '?' && !inStr ? '$' + ++n : ch;
+  }
+  return out;
+}
 const cleanArgs = (args) => args.map((a) => (a === undefined ? null : typeof a === 'boolean' ? (a ? 1 : 0) : a));
-function wrap(exec0) {
-  const exec = (stmt) => exec0({ sql: stmt.sql, args: cleanArgs(stmt.args) });
+
+/* Lớp bọc nhỏ: await db.prepare(sql).get/all/run(...args) – query(text, params) → { rows, rowCount } */
+function wrap(query) {
   return {
     prepare(sql) {
+      const text = toPg(sql);
+      const isInsert = /^\s*insert\s/i.test(sql) && !/returning/i.test(sql);
       return {
-        all: async (...args) => toObj(await exec({ sql, args })),
-        get: async (...args) => toObj(await exec({ sql, args }))[0],
+        all: async (...args) => (await query(text, cleanArgs(args))).rows,
+        get: async (...args) => (await query(text, cleanArgs(args))).rows[0],
         run: async (...args) => {
-          const rs = await exec({ sql, args });
-          return { changes: rs.rowsAffected, lastInsertRowid: rs.lastInsertRowid !== undefined ? Number(rs.lastInsertRowid) : undefined };
+          const rs = await query(isInsert ? text + ' RETURNING *' : text, cleanArgs(args));
+          return { changes: rs.rowCount, lastInsertRowid: rs.rows?.[0]?.id };
         },
       };
     },
@@ -42,45 +57,52 @@ function wrap(exec0) {
 const SCHEMA = `
 CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT);
 CREATE TABLE IF NOT EXISTS users (
-  id INTEGER PRIMARY KEY, email TEXT UNIQUE NOT NULL, name TEXT, role TEXT NOT NULL DEFAULT 'staff',
-  password_hash TEXT, avatar TEXT, phone TEXT, shift_rate INTEGER, active INTEGER DEFAULT 1, created_at INTEGER
+  id BIGSERIAL PRIMARY KEY, email TEXT UNIQUE NOT NULL, name TEXT, role TEXT NOT NULL DEFAULT 'staff',
+  password_hash TEXT, avatar TEXT, phone TEXT, shift_rate BIGINT, active BIGINT DEFAULT 1, created_at BIGINT
 );
-CREATE TABLE IF NOT EXISTS sessions (token TEXT PRIMARY KEY, user_id INTEGER, created_at INTEGER, expires_at INTEGER);
-CREATE TABLE IF NOT EXISTS categories (id INTEGER PRIMARY KEY, name TEXT, icon TEXT, sort INTEGER DEFAULT 0);
+CREATE TABLE IF NOT EXISTS sessions (token TEXT PRIMARY KEY, user_id BIGINT, created_at BIGINT, expires_at BIGINT);
+CREATE TABLE IF NOT EXISTS categories (id BIGSERIAL PRIMARY KEY, name TEXT, icon TEXT, sort BIGINT DEFAULT 0);
 CREATE TABLE IF NOT EXISTS inventory (
-  id INTEGER PRIMARY KEY, name TEXT, unit TEXT, quantity REAL DEFAULT 0, min_quantity REAL DEFAULT 0,
-  group_name TEXT, cost INTEGER DEFAULT 0, updated_at INTEGER
+  id BIGSERIAL PRIMARY KEY, name TEXT, unit TEXT, quantity DOUBLE PRECISION DEFAULT 0, min_quantity DOUBLE PRECISION DEFAULT 0,
+  group_name TEXT, cost BIGINT DEFAULT 0, updated_at BIGINT
 );
-CREATE TABLE IF NOT EXISTS inventory_log (id INTEGER PRIMARY KEY, item_id INTEGER, change REAL, reason TEXT, user_id INTEGER, created_at INTEGER);
+CREATE TABLE IF NOT EXISTS inventory_log (id BIGSERIAL PRIMARY KEY, item_id BIGINT, change DOUBLE PRECISION, reason TEXT, user_id BIGINT, created_at BIGINT);
 CREATE TABLE IF NOT EXISTS dishes (
-  id INTEGER PRIMARY KEY, category_id INTEGER, name TEXT, price INTEGER, emoji TEXT, image TEXT, description TEXT,
-  unit TEXT, available INTEGER DEFAULT 1, inventory_id INTEGER, inventory_qty REAL DEFAULT 0, sort INTEGER DEFAULT 0
+  id BIGSERIAL PRIMARY KEY, category_id BIGINT, name TEXT, price BIGINT, emoji TEXT, image TEXT, description TEXT,
+  unit TEXT, available BIGINT DEFAULT 1, inventory_id BIGINT, inventory_qty DOUBLE PRECISION DEFAULT 0, sort BIGINT DEFAULT 0
 );
-CREATE TABLE IF NOT EXISTS tables (id INTEGER PRIMARY KEY, name TEXT, token TEXT, seats INTEGER DEFAULT 4, current_session_id INTEGER);
+CREATE TABLE IF NOT EXISTS tables (id BIGSERIAL PRIMARY KEY, name TEXT, token TEXT, seats BIGINT DEFAULT 4, current_session_id BIGINT);
 CREATE TABLE IF NOT EXISTS table_sessions (
-  id INTEGER PRIMARY KEY, table_id INTEGER, bill_code TEXT, status TEXT, opened_at INTEGER,
-  opened_by_type TEXT, opened_by_user_id INTEGER, guest_key TEXT, note TEXT,
-  closed_at INTEGER, closed_by_user_id INTEGER, subtotal INTEGER DEFAULT 0, discount INTEGER DEFAULT 0,
-  total INTEGER DEFAULT 0, demo INTEGER DEFAULT 0
+  id BIGSERIAL PRIMARY KEY, table_id BIGINT, bill_code TEXT, status TEXT, opened_at BIGINT,
+  opened_by_type TEXT, opened_by_user_id BIGINT, guest_key TEXT, note TEXT,
+  closed_at BIGINT, closed_by_user_id BIGINT, subtotal BIGINT DEFAULT 0, discount BIGINT DEFAULT 0,
+  total BIGINT DEFAULT 0, demo BIGINT DEFAULT 0
 );
 CREATE INDEX IF NOT EXISTS idx_ts_status ON table_sessions(status, closed_at);
 CREATE TABLE IF NOT EXISTS orders (
-  id INTEGER PRIMARY KEY, session_id INTEGER, created_at INTEGER, by_type TEXT, by_user_id INTEGER, note TEXT, seen INTEGER DEFAULT 0
+  id BIGSERIAL PRIMARY KEY, session_id BIGINT, created_at BIGINT, by_type TEXT, by_user_id BIGINT, note TEXT, seen BIGINT DEFAULT 0,
+  device_key TEXT, accepted_by BIGINT, accepted_at BIGINT
 );
 CREATE TABLE IF NOT EXISTS order_items (
-  id INTEGER PRIMARY KEY, order_id INTEGER, session_id INTEGER, dish_id INTEGER, name TEXT, price INTEGER, qty INTEGER, note TEXT
+  id BIGSERIAL PRIMARY KEY, order_id BIGINT, session_id BIGINT, dish_id BIGINT, name TEXT, price BIGINT, qty BIGINT, note TEXT
 );
 CREATE INDEX IF NOT EXISTS idx_oi_session ON order_items(session_id);
 CREATE INDEX IF NOT EXISTS idx_oi_order ON order_items(order_id);
 CREATE TABLE IF NOT EXISTS feedback (
-  id INTEGER PRIMARY KEY, session_id INTEGER, bill_code TEXT, table_id INTEGER, created_at INTEGER,
-  items TEXT, all_five INTEGER, is_read INTEGER DEFAULT 0
+  id BIGSERIAL PRIMARY KEY, session_id BIGINT, bill_code TEXT, table_id BIGINT, created_at BIGINT,
+  items TEXT, all_five BIGINT, is_read BIGINT DEFAULT 0
 );
-CREATE TABLE IF NOT EXISTS session_devices (session_id INTEGER, device_key TEXT, joined_at INTEGER, PRIMARY KEY (session_id, device_key));
-CREATE TABLE IF NOT EXISTS shift_types (id INTEGER PRIMARY KEY, name TEXT, start_time TEXT, end_time TEXT, pay INTEGER);
+CREATE TABLE IF NOT EXISTS session_devices (session_id BIGINT, device_key TEXT, joined_at BIGINT, PRIMARY KEY (session_id, device_key));
+CREATE TABLE IF NOT EXISTS shift_types (id BIGSERIAL PRIMARY KEY, name TEXT, start_time TEXT, end_time TEXT, pay BIGINT);
 CREATE TABLE IF NOT EXISTS work_shifts (
-  id INTEGER PRIMARY KEY, user_id INTEGER, date TEXT, shift_type_id INTEGER, status TEXT DEFAULT 'scheduled', pay INTEGER, note TEXT
+  id BIGSERIAL PRIMARY KEY, user_id BIGINT, date TEXT, shift_type_id BIGINT, status TEXT DEFAULT 'scheduled', pay BIGINT, note TEXT
 );
+-- Chỉ mục giúp mỗi lần làm mới màn hình chỉ đọc vài dòng thay vì quét cả bảng
+CREATE INDEX IF NOT EXISTS idx_orders_session ON orders(session_id, seen);
+CREATE INDEX IF NOT EXISTS idx_orders_seen ON orders(seen);
+CREATE INDEX IF NOT EXISTS idx_orders_accepted ON orders(accepted_at);
+CREATE INDEX IF NOT EXISTS idx_sessions_user ON sessions(user_id);
+CREATE INDEX IF NOT EXISTS idx_ws_date ON work_shifts(date);
 `;
 
 export const DEFAULT_SETTINGS = {
@@ -207,7 +229,7 @@ function buildDemoRevenue(dishes, staffIds, now) {
   let seed = 42;
   const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
   let sid = 0;
-  for (let day = 400; day >= 0; day--) {
+  for (let day = 120; day >= 0; day--) {
     const weekend = new Date(now - day * 864e5).getUTCDay() % 6 === 0;
     const bills = Math.floor((day > 60 ? 6 : 10) + rnd() * 8 + (weekend ? 8 : 0));
     for (let b = 0; b < bills; b++) {
@@ -258,65 +280,93 @@ export function billCode(id, ts = Date.now()) {
   return `GG${ymd}-${String(id).padStart(5, '0')}`;
 }
 
-async function init(client) {
-  if (dbUrl().startsWith('file:')) {
-    const fs = await import('fs');
-    const path = await import('path');
-    fs.mkdirSync(path.dirname(dbUrl().slice(5)), { recursive: true });
-  }
-  await client.executeMultiple(SCHEMA);
-  // Nâng cấp dữ liệu cũ: thêm cột ghi thiết bị đã gọi món
-  const cols = await client.execute('PRAGMA table_info(orders)');
-  const have = new Set(cols.rows.map((r) => r[1]));
-  if (!have.has('device_key')) await client.execute('ALTER TABLE orders ADD COLUMN device_key TEXT');
-  // Ghi nhân viên đã bấm "Nhận phục vụ" cho từng lượt order
-  if (!have.has('accepted_by')) await client.execute('ALTER TABLE orders ADD COLUMN accepted_by INTEGER');
-  if (!have.has('accepted_at')) await client.execute('ALTER TABLE orders ADD COLUMN accepted_at INTEGER');
-  // Chỉ mục giúp mỗi lần làm mới màn hình chỉ đọc vài chục dòng thay vì quét cả bảng (tiết kiệm hạn mức Turso)
-  await client.executeMultiple(`
-    CREATE INDEX IF NOT EXISTS idx_orders_session ON orders(session_id, seen);
-    CREATE INDEX IF NOT EXISTS idx_orders_seen ON orders(seen);
-    CREATE INDEX IF NOT EXISTS idx_orders_accepted ON orders(accepted_at);
-    CREATE INDEX IF NOT EXISTS idx_sessions_user ON sessions(user_id);
-  `);
-  const r = await client.execute('SELECT COUNT(*) c FROM users');
-  if (Number(r.rows[0][0]) === 0) {
-    try { await client.batch(buildSeed(), 'write'); } catch (e) {
-      // Hai máy chủ cùng khởi tạo một lúc: máy kia đã tạo dữ liệu trước → bỏ qua
-      const again = await client.execute('SELECT COUNT(*) c FROM users');
-      if (Number(again.rows[0][0]) === 0) throw e;
+const SERIAL_TABLES = ['users', 'categories', 'inventory', 'inventory_log', 'dishes', 'tables', 'table_sessions', 'orders', 'order_items', 'feedback', 'shift_types', 'work_shifts'];
+
+// Tạo bảng + dữ liệu mẫu lần đầu. q(text, params) chạy trên một kết nối riêng.
+async function init(q) {
+  await q('SELECT pg_advisory_lock(424242)'); // nhiều máy chủ khởi động cùng lúc thì chỉ một máy tạo dữ liệu
+  try {
+    await q(SCHEMA);
+    const r = await q('SELECT COUNT(*) AS c FROM users');
+    if (Number(r.rows[0].c) === 0) {
+      await q('BEGIN');
+      try {
+        for (const st of buildSeed()) await q(toPg(st.sql), cleanArgs(st.args));
+        // Dữ liệu mẫu có sẵn id → đặt lại bộ đếm id tự tăng
+        for (const t of SERIAL_TABLES) await q(`SELECT setval(pg_get_serial_sequence('${t}','id'), GREATEST((SELECT COALESCE(MAX(id),0) FROM ${t}),1))`);
+        await q('COMMIT');
+      } catch (e) { await q('ROLLBACK').catch(() => {}); throw e; }
     }
+  } finally {
+    await q('SELECT pg_advisory_unlock(424242)').catch(() => {});
   }
 }
 
-function client() {
-  if (!globalThis.__gogiClient) {
-    globalThis.__gogiClient = createClient({ url: dbUrl(), authToken: process.env.TURSO_AUTH_TOKEN || envBySuffix('TURSO_AUTH_TOKEN') || process.env.DATABASE_AUTH_TOKEN });
+/* Kết nối: Neon/PostgreSQL qua pg.Pool, hoặc PGlite (file trên máy) khi chạy thử */
+async function backend() {
+  if (globalThis.__gogiBackend) return globalThis.__gogiBackend;
+  const url = pgUrl();
+  let be;
+  if (url) {
+    const local = /localhost|127\.0\.0\.1/.test(url);
+    const pool = new pg.Pool({ connectionString: url, max: 3, idleTimeoutMillis: 10000, ssl: local ? false : { rejectUnauthorized: false } });
+    pool.on('error', () => {});
+    be = {
+      query: (text, params) => pool.query(text, params),
+      async tx(fn) {
+        // Giao dịch "serializable": hai máy bấm cùng lúc thì một máy tự thử lại
+        for (let attempt = 0; ; attempt++) {
+          const c = await pool.connect();
+          try {
+            await c.query('BEGIN ISOLATION LEVEL SERIALIZABLE');
+            const result = await fn((t, p) => c.query(t, p));
+            await c.query('COMMIT');
+            return result;
+          } catch (e) {
+            await c.query('ROLLBACK').catch(() => {});
+            if ((e.code === '40001' || e.code === '40P01') && attempt < 4) { await new Promise((r) => setTimeout(r, 30 + Math.random() * 120)); continue; }
+            throw e;
+          } finally { c.release(); }
+        }
+      },
+      async init() {
+        const c = await pool.connect();
+        try { await init((t, p) => c.query(t, p)); } finally { c.release(); }
+      },
+    };
+  } else {
+    const { PGlite } = await import('@electric-sql/pglite');
+    const fs = await import('fs');
+    const dir = process.env.DB_PATH || 'data/pgdata';
+    fs.mkdirSync(dir, { recursive: true });
+    const db = await PGlite.create(dir, { parsers: { 20: (v) => Number(v), 1700: (v) => Number(v) } });
+    const norm = (rs) => ({ rows: rs.rows, rowCount: rs.affectedRows ?? rs.rows.length });
+    const run = (exec, t, p) => ((p && p.length) || !/;\s*\S/.test(t) ? exec.query(t, p || []) : exec.exec(t).then((a) => a[a.length - 1] || { rows: [] })).then(norm);
+    be = {
+      query: (t, p) => run(db, t, p),
+      tx: (fn) => db.transaction((tx) => fn((t, p) => run(tx, t, p))),
+      init: () => init((t, p) => {
+        if (/^\s*(BEGIN|COMMIT|ROLLBACK)|pg_advisory/i.test(t)) return Promise.resolve({ rows: [] }); // PGlite chạy một mình
+        return run(db, t, p);
+      }),
+    };
   }
-  return globalThis.__gogiClient;
+  globalThis.__gogiBackend = be;
+  return be;
 }
 
 export async function getDb() {
-  const c = client();
-  if (!globalThis.__gogiReady) globalThis.__gogiReady = init(c).catch((e) => { globalThis.__gogiReady = null; throw e; });
+  const be = await backend();
+  if (!globalThis.__gogiReady) globalThis.__gogiReady = be.init().catch((e) => { globalThis.__gogiReady = null; throw e; });
   await globalThis.__gogiReady;
-  return wrap((stmt) => c.execute(stmt));
+  return wrap(be.query);
 }
 
 /* Chạy fn trong 1 giao dịch (transaction) – fn nhận đối tượng db giống getDb() */
 export async function withTx(fn) {
   await getDb();
-  const tx = await client().transaction('write');
-  try {
-    const result = await fn(wrap((stmt) => tx.execute(stmt)));
-    await tx.commit();
-    return result;
-  } catch (e) {
-    await tx.rollback().catch(() => {});
-    throw e;
-  } finally {
-    tx.close();
-  }
+  const be = await backend();
+  return be.tx((q) => fn(wrap(q)));
 }
 
 // Cài đặt ít khi đổi: giữ trong bộ nhớ 60 giây để không phải đọc lại ở mỗi lần làm mới màn hình

@@ -1,4 +1,5 @@
 node_modules
 .next
-data/*.db*
+data/*
+!data/.gitkeep
 .env.local

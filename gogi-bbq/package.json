@@ -9,9 +9,10 @@
     "reset-db": "node scripts/reset-db.mjs"
   },
   "dependencies": {
-    "@libsql/client": "^0.15.15",
+    "@electric-sql/pglite": "^0.6.4",
     "bcryptjs": "^3.0.2",
     "next": "15.5.31",
+    "pg": "^8.23.1",
     "qrcode": "^1.5.4",
     "react": "^19.1.0",
     "react-dom": "^19.1.0"

@@ -44,7 +44,7 @@ Có thể ghi cố định địa chỉ trong **Cài đặt → Địa chỉ web
 npm run reset-db
 ```
 
-Lệnh này xoá file `data/gogi.db`. Lần chạy sau, hệ thống tự tạo lại dữ liệu mẫu.
+Lệnh này xoá thư mục dữ liệu `data/pgdata`. Lần chạy sau, hệ thống tự tạo lại dữ liệu mẫu.
 
 Doanh thu mẫu (khoảng 400 ngày) dùng để xem thử biểu đồ. Trước khi dùng thật, vào **Cài đặt → Xoá dữ liệu doanh thu mẫu**, hoặc đặt `SEED_DEMO=0` trong `.env.local` rồi chạy `npm run reset-db`.
 
@@ -90,21 +90,21 @@ Nếu nhân viên đã đăng nhập mà quét QR (hoặc bấm Mở bàn), bill
 
 ## Công nghệ
 
-Next.js 15 (React 19), cơ sở dữ liệu libSQL/Turso (tương thích SQLite), đăng nhập bằng cookie và mật khẩu mã hoá bcrypt.
+Next.js 15 (React 19), cơ sở dữ liệu PostgreSQL (Neon), đăng nhập bằng cookie và mật khẩu mã hoá bcrypt.
 
-Khi chạy trên máy tính, dữ liệu nằm trong file `data/gogi.db`. Khi chạy trên Vercel, dữ liệu nằm trên Turso (cơ sở dữ liệu online, có gói miễn phí).
+Khi chạy trên máy tính, không cần cài thêm gì: dữ liệu nằm trong thư mục `data/pgdata` (PGlite, PostgreSQL chạy ngay trong web). Khi chạy trên Vercel, dữ liệu nằm trên Neon (PostgreSQL online, có gói miễn phí). Nếu có biến `DATABASE_URL` thì web luôn dùng cơ sở dữ liệu đó.
 
 Toàn bộ API nằm ở `lib/api.js`, cấu trúc dữ liệu và dữ liệu mẫu ở `lib/db.js`.
 
 ## Đưa lên Vercel (từng bước)
 
-Vercel không cho web ghi file trên máy chủ, vì vậy cần gắn thêm cơ sở dữ liệu Turso. Làm một lần là xong.
+Vercel không cho web ghi file trên máy chủ, nên web cần một cơ sở dữ liệu online. Web dùng **Neon** (PostgreSQL), cài ngay trong Vercel, gói **Free** không cần thẻ thanh toán. Làm một lần là xong.
 
-**Bước 1. Cập nhật code mới lên GitHub.** Mở kho code `gogi-bbq` trên GitHub, bấm **Add file → Upload files**, kéo thả toàn bộ file và thư mục trong thư mục `gogi-bbq` mới giải nén vào (ghi đè file cũ), rồi bấm **Commit changes**.
+**Bước 1. Cập nhật code mới lên GitHub.** Mở kho code `gogi-bbq` trên GitHub, vào thư mục `gogi-bbq`, bấm **Add file → Upload files**, kéo thả toàn bộ file và thư mục bên trong thư mục `gogi-bbq` mới giải nén vào (ghi đè file cũ), rồi bấm **Commit changes**.
 
-**Bước 2. Tạo cơ sở dữ liệu Turso ngay trong Vercel.** Vào dự án `gogi-bbq` trên Vercel, chọn **Storage → Create Database**, chọn **Turso (Serverless SQLite)** rồi bấm **Continue**. Làm theo các bước để tạo tài khoản Turso miễn phí (gói Free). Đặt tên database tuỳ ý, ví dụ `gogi`, chọn vùng gần Việt Nam nhất (Singapore hoặc Tokyo nếu có). Khi được hỏi kết nối với dự án nào, chọn `gogi-bbq` và tích cả 3 môi trường Production, Preview, Development.
+**Bước 2. Tạo cơ sở dữ liệu Neon ngay trong Vercel.** Vào dự án `gogi-bbq` trên Vercel, chọn **Storage → Create Database**, chọn **Neon (Serverless Postgres)** rồi bấm **Continue**. Chọn gói **Free**, vùng **Singapore (ap-southeast-1)** cho gần Việt Nam, đặt tên ví dụ `gogi`, bấm **Create**. Khi được hỏi kết nối với dự án nào, chọn `gogi-bbq`, tích cả 3 môi trường Production, Preview, Development, và để trống ô tiền tố (prefix) để biến có tên đúng là `DATABASE_URL`.
 
-Vercel sẽ tự thêm 2 biến `TURSO_DATABASE_URL` và `TURSO_AUTH_TOKEN` vào dự án. Kiểm tra ở **Settings → Environment Variables**.
+Vercel sẽ tự thêm biến `DATABASE_URL` (và vài biến `PG...`, `POSTGRES_...`) vào dự án. Kiểm tra ở **Settings → Environment Variables**.
 
 **Bước 3. Triển khai lại.** Vào **Deployments**, bấm dấu ba chấm ở bản mới nhất, chọn **Redeploy**. Lần mở web đầu tiên sẽ hơi chậm (khoảng 10–20 giây) vì hệ thống tự tạo bảng và dữ liệu mẫu.
 
@@ -112,10 +112,12 @@ Vercel sẽ tự thêm 2 biến `TURSO_DATABASE_URL` và `TURSO_AUTH_TOKEN` vào
 
 Muốn dùng email quản lý của anh làm tài khoản admin đầu tiên thì thêm biến `ADMIN_EMAIL` và `ADMIN_PASSWORD` ở Bước 2 trước khi mở web lần đầu.
 
-**Cách khác (không qua Vercel Marketplace):** tạo database tại https://turso.tech, lấy **Database URL** (dạng `libsql://...`) và tạo **Token**, rồi tự thêm 2 biến `TURSO_DATABASE_URL`, `TURSO_AUTH_TOKEN` trong Vercel → Settings → Environment Variables.
+**Về hạn mức gói Free của Neon.** Gói Free cho 100 giờ máy tính (CU-giờ) mỗi tháng. Máy chủ dữ liệu tự ngủ sau 5 phút không ai dùng và chỉ thức khi có màn hình quản lý đang mở hoặc khách đang gọi món. Để đủ dùng cả tháng, anh nên vào Neon → **Branches → production → Compute → Edit**, kéo mức tối đa về **0.25 CU**, khi đó 100 CU-giờ tương đương khoảng 400 giờ hoạt động (khoảng 13 giờ mỗi ngày). Cuối ngày nên đóng tab quản lý hoặc tắt màn hình máy tính quầy để máy chủ dữ liệu được ngủ.
+
+**Biến cũ của Turso:** nếu dự án còn biến `TURSO_DATABASE_URL`, `TURSO_AUTH_TOKEN` thì web tự bỏ qua. Có thể ngắt Turso khỏi dự án ở **Storage → gogi-db → Projects** cho gọn.
 
 Mã QR các bàn tự trỏ về địa chỉ Vercel đang mở (ví dụ `https://gogi-bbq-tan.vercel.app`). Nếu sau này gắn tên miền riêng, vào **Cài đặt** để ghi địa chỉ mới rồi in lại mã QR.
 
 ## Chạy trên máy ở quán (không dùng Vercel)
 
-Chạy trên một máy tính hoặc mini PC luôn bật ở quán theo phần "Chạy thử trên máy tính", khách dùng Wi-Fi của quán. Cần sao lưu định kỳ file `data/gogi.db`.
+Chạy trên một máy tính hoặc mini PC luôn bật ở quán theo phần "Chạy thử trên máy tính", khách dùng Wi-Fi của quán. Cần sao lưu định kỳ thư mục `data/pgdata`.

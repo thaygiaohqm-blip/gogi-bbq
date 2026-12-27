@@ -1,6 +1,6 @@
 /** @type {import('next').NextConfig} */
 const nextConfig = {
-  serverExternalPackages: ['@libsql/client', 'libsql'],
+  serverExternalPackages: ['pg', '@electric-sql/pglite'],
   devIndicators: false,
 };
 export default nextConfig;

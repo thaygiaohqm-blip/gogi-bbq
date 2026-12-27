@@ -114,7 +114,7 @@ async function guestState(db, body, user, allowClaim) {
     if (!user && !(await isMember(db, s, deviceKey))) {
       if (body.join && deviceKey) {
         // Khách đi cùng đã xác nhận là khách của bàn → cho cùng gọi món
-        await db.prepare('INSERT OR IGNORE INTO session_devices(session_id,device_key,joined_at) VALUES(?,?,?)').run(s.id, deviceKey, now());
+        await db.prepare('INSERT INTO session_devices(session_id,device_key,joined_at) VALUES(?,?,?) ON CONFLICT DO NOTHING').run(s.id, deviceKey, now());
       } else {
         // Hiện bill hiện tại để khách xác nhận trước khi gọi tiếp
         return { ...base, status: 'join', session: await sessionInfo(db, s), bill: await billOf(db, s.id) };
@@ -193,7 +193,7 @@ async function revenue(db, period) {
 async function sales(db, from, to) {
   const products = await db.prepare(`SELECT oi.dish_id, oi.name, SUM(oi.qty) qty, SUM(oi.qty*oi.price) revenue, c.name category
       FROM order_items oi JOIN table_sessions s ON s.id=oi.session_id LEFT JOIN dishes d ON d.id=oi.dish_id LEFT JOIN categories c ON c.id=d.category_id
-      WHERE s.status='paid' AND s.closed_at>=? AND s.closed_at<? GROUP BY oi.dish_id, oi.name ORDER BY qty DESC`).all(from, to);
+      WHERE s.status='paid' AND s.closed_at>=? AND s.closed_at<? GROUP BY oi.dish_id, oi.name, c.name ORDER BY qty DESC`).all(from, to);
   const bills = await db.prepare(`SELECT s.id, s.bill_code, s.table_id, s.opened_at, s.closed_at, s.total, s.discount, s.opened_by_type, u.name opener
       FROM table_sessions s LEFT JOIN users u ON u.id=s.opened_by_user_id
       WHERE s.status='paid' AND s.closed_at>=? AND s.closed_at<? ORDER BY s.closed_at DESC LIMIT 300`).all(from, to);
