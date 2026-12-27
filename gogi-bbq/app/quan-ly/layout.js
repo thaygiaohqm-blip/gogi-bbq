@@ -30,6 +30,9 @@ export default function Shell({ children }) {
   const [bellOpen, setBellOpen] = useState(false);
   const [sound, setSound] = useState(true);
   const seen = useRef(null);
+  const shownAcc = useRef(null);
+  const [accFlash, setAccFlash] = useState([]); // thông báo "nhân viên X đã nhận", tự mờ dần
+  const [taking, setTaking] = useState(0);
 
   useEffect(() => {
     api('me').then((r) => {
@@ -47,12 +50,19 @@ export default function Shell({ children }) {
       const ids = new Set(r.notifications.map((n) => n.id));
       if (seen.current) {
         const fresh = r.notifications.filter((n) => !seen.current.has(n.id));
-        if (fresh.length) {
-          if (localStorage.getItem('gogi_sound') !== '0') playDing();
-          fresh.slice(0, 3).forEach((n) => toast(`🔔 Bàn ${n.table_id} vừa gọi ${n.items.reduce((t, i) => t + i.qty, 0)} món${n.note ? ' · ' + n.note : ''}`, 'ok'));
-        }
+        if (fresh.length && localStorage.getItem('gogi_sound') !== '0') playDing();
       }
       seen.current = ids;
+      const acc = r.accepted || [];
+      if (shownAcc.current) {
+        const freshAcc = acc.filter((a) => !shownAcc.current.has(a.id));
+        if (freshAcc.length) {
+          const items = freshAcc.map((a) => ({ ...a, key: a.id + '-' + Date.now() }));
+          setAccFlash((x) => [...x, ...items]);
+          setTimeout(() => setAccFlash((x) => x.filter((f) => !items.includes(f))), 5000);
+        }
+      }
+      shownAcc.current = new Set([...(shownAcc.current || []), ...acc.map((a) => a.id)]);
     } catch (e) {
       if (e.status === 401) router.replace('/login');
     }
@@ -68,6 +78,16 @@ export default function Shell({ children }) {
   const notifs = live?.notifications || [];
 
   const logout = async () => { await api('auth/logout', { method: 'POST' }); router.replace('/login'); };
+  const accept = async (n) => {
+    setTaking(n.id);
+    try {
+      const r = await api(`staff/orders/${n.id}/accept`, { method: 'POST' });
+      if (r.takenBy) toast(`${r.takenBy} đã nhận order này trước rồi`, 'err');
+    } catch (e) { toast(e.message, 'err'); }
+    setTaking(0);
+    refresh();
+  };
+  const pending = [...notifs].reverse(); // order cũ nhất lên trước
   const markAll = async () => { await api('staff/notifications/seen-all', { method: 'POST' }); refresh(); };
   const toggleSound = () => { const v = !sound; setSound(v); localStorage.setItem('gogi_sound', v ? '1' : '0'); if (v) playDing(); };
 
@@ -106,6 +126,31 @@ export default function Shell({ children }) {
           )}
         </main>
       </div>
+      {pending.length > 0 && (
+        <div className="overlay order-pop-wrap">
+          <div className="order-pop">
+            <div className="order-pop-head">🔔 Có order mới{pending.length > 1 ? ` (${pending.length})` : ''}</div>
+            <div className="order-pop-list">
+              {pending.map((n) => (
+                <div key={n.id} className="order-pop-item">
+                  <div className="row between"><b className="order-pop-table">Bàn {n.table_id}</b><span className="small muted">{fmtTime(n.created_at)}</span></div>
+                  {n.items.map((i, k) => <div key={k} className="order-pop-line">{i.qty} × {i.name}{i.note && <span className="muted"> ({i.note})</span>}</div>)}
+                  {n.note && <div className="small" style={{ color: 'var(--brown)', fontWeight: 700 }}>📝 {n.note}</div>}
+                  <div className="row mt">
+                    <button className="btn green lg grow" disabled={taking === n.id} onClick={() => accept(n)}>🙋 Nhận phục vụ</button>
+                    <Link className="btn white" href={`/quan-ly/ban/${n.table_id}`}>Xem bill</Link>
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+        </div>
+      )}
+      {accFlash.length > 0 && (
+        <div className="acc-flash-wrap">
+          {accFlash.map((a) => <div key={a.key} className="acc-flash">✅ <b>{a.by_name || 'Nhân viên'}</b> đã nhận phục vụ <b>Bàn {a.table_id}</b></div>)}
+        </div>
+      )}
       {bellOpen && (
         <div className="card notif-panel">
           <div className="row between mb"><h3 style={{ margin: 0 }}>🔔 Order mới ({notifs.length})</h3><button className="btn ghost sm" onClick={() => setBellOpen(false)}>Đóng</button></div>
@@ -117,11 +162,11 @@ export default function Shell({ children }) {
               {n.note && <div className="small" style={{ color: 'var(--brown)' }}>📝 {n.note}</div>}
               <div className="row mt">
                 <Link className="btn sm green" href={`/quan-ly/ban/${n.table_id}`} onClick={() => setBellOpen(false)}>Xem bill</Link>
-                <button className="btn sm white" onClick={async () => { await api(`staff/orders/${n.id}/seen`, { method: 'POST' }); refresh(); }}>Đã xem</button>
+                <button className="btn sm white" onClick={() => accept(n)}>🙋 Nhận phục vụ</button>
               </div>
             </div>
           ))}
-          {notifs.length > 1 && <button className="btn sm block" onClick={markAll}>Đánh dấu đã xem tất cả</button>}
+          {notifs.length > 1 && <button className="btn sm block" onClick={markAll}>Nhận phục vụ tất cả</button>}
         </div>
       )}
     </ShellCtx.Provider>

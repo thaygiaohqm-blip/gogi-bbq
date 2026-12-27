@@ -49,11 +49,24 @@ async function sessionInfo(db, s) {
 async function billOf(db, sessionId) {
   const items = await db.prepare(`SELECT oi.id, oi.dish_id, oi.name, oi.price, oi.qty, oi.note, oi.order_id, o.created_at, o.by_type, o.by_user_id
       FROM order_items oi JOIN orders o ON o.id=oi.order_id WHERE oi.session_id=? ORDER BY oi.id`).all(sessionId);
-  const rawOrders = await db.prepare('SELECT id, created_at, by_type, by_user_id, note, seen FROM orders WHERE session_id=? ORDER BY id').all(sessionId);
+  const rawOrders = await db.prepare('SELECT id, created_at, by_type, by_user_id, note, seen, device_key, accepted_by FROM orders WHERE session_id=? ORDER BY id').all(sessionId);
+  // Đánh số thiết bị: máy mở bàn = máy 1, các máy xác nhận vào sau = máy 2, 3…
+  const sess = await db.prepare('SELECT guest_key FROM table_sessions WHERE id=?').get(sessionId);
+  const joined = await db.prepare('SELECT device_key FROM session_devices WHERE session_id=? ORDER BY joined_at').all(sessionId);
+  const devices = [sess?.guest_key, ...joined.map((d) => d.device_key)].filter(Boolean);
+  const guestLabel = (key) => {
+    if (devices.length < 2) return 'Khách';
+    const i = devices.indexOf(key);
+    return i >= 0 ? `Khách (máy ${i + 1})` : 'Khách';
+  };
   const orders = [];
-  for (const o of rawOrders) orders.push({ ...o, by_name: o.by_type === 'staff' ? await userName(db, o.by_user_id) : 'Khách', items: items.filter((i) => i.order_id === o.id) });
+  for (const o of rawOrders) {
+    const { device_key, accepted_by, ...rest } = o;
+    const accepted_name = accepted_by && o.by_type !== 'staff' ? await userName(db, accepted_by) : null;
+    orders.push({ ...rest, accepted_name, by_name: o.by_type === 'staff' ? await userName(db, o.by_user_id) : guestLabel(device_key), items: items.filter((i) => i.order_id === o.id) });
+  }
   const subtotal = items.reduce((t, i) => t + i.price * i.qty, 0);
-  return { items, orders, subtotal, count: items.reduce((t, i) => t + i.qty, 0) };
+  return { items, orders, subtotal, count: items.reduce((t, i) => t + i.qty, 0), devices: devices.length };
 }
 
 async function openSession(db, tableId, user, deviceKey) {
@@ -78,6 +91,13 @@ async function currentSession(db, table) {
 }
 
 // Trạng thái bàn khi khách/nhân viên quét QR
+// Thiết bị này có thuộc lượt khách của bàn không (máy mở bàn hoặc máy đã xác nhận vào bàn)
+async function isMember(db, s, deviceKey) {
+  if (!deviceKey) return false;
+  if (s.guest_key === deviceKey) return true;
+  return !!(await db.prepare('SELECT 1 FROM session_devices WHERE session_id=? AND device_key=?').get(s.id, deviceKey));
+}
+
 async function guestState(db, body, user, allowClaim) {
   await sweep(db);
   const table = await getTable(db, body.tableId);
@@ -88,14 +108,21 @@ async function guestState(db, body, user, allowClaim) {
   const base = { table: { id: table.id, name: table.name }, viewer: user ? { name: user.name, role: user.role } : null, resetMinutes: resetMin };
 
   if (s) {
-    const mine = user || (deviceKey && s.guest_key === deviceKey);
-    if (!mine) return { ...base, status: 'busy' };
+    if (!user && !(await isMember(db, s, deviceKey))) {
+      if (body.join && deviceKey) {
+        // Khách đi cùng đã xác nhận là khách của bàn → cho cùng gọi món
+        await db.prepare('INSERT OR IGNORE INTO session_devices(session_id,device_key,joined_at) VALUES(?,?,?)').run(s.id, deviceKey, now());
+      } else {
+        // Hiện bill hiện tại để khách xác nhận trước khi gọi tiếp
+        return { ...base, status: 'join', session: await sessionInfo(db, s), bill: await billOf(db, s.id) };
+      }
+    }
   } else {
     // Bàn trống: kiểm tra lượt cũ của thiết bị này (đã thanh toán / bị huỷ)
     const last = int(body.lastSessionId);
     if (last && !allowClaim) {
       const old = await db.prepare('SELECT * FROM table_sessions WHERE id=? AND table_id=?').get(last, table.id);
-      if (old && (user || old.guest_key === deviceKey) && old.status !== 'open') {
+      if (old && old.status !== 'open' && (user || (await isMember(db, old, deviceKey)))) {
         return { ...base, status: 'ended', session: await sessionInfo(db, old), bill: await billOf(db, old.id) };
       }
     }
@@ -109,7 +136,7 @@ async function guestState(db, body, user, allowClaim) {
   };
 }
 
-async function addOrder(db, sessionId, user, items, note) {
+async function addOrder(db, sessionId, user, items, note, deviceKey = null) {
   const clean = [];
   for (const it of Array.isArray(items) ? items : []) {
     const d = await db.prepare('SELECT * FROM dishes WHERE id=?').get(int(it.dishId));
@@ -119,8 +146,8 @@ async function addOrder(db, sessionId, user, items, note) {
     clean.push({ d, qty, note: str(it.note, 200) });
   }
   if (!clean.length && !str(note)) fail(400, 'Chưa chọn món nào');
-  const oid = (await db.prepare('INSERT INTO orders(session_id,created_at,by_type,by_user_id,note,seen) VALUES(?,?,?,?,?,?)')
-    .run(sessionId, now(), user ? 'staff' : 'guest', user?.id || null, str(note, 300), user ? 1 : 0)).lastInsertRowid;
+  const oid = (await db.prepare('INSERT INTO orders(session_id,created_at,by_type,by_user_id,note,seen,device_key) VALUES(?,?,?,?,?,?,?)')
+    .run(sessionId, now(), user ? 'staff' : 'guest', user?.id || null, str(note, 300), user ? 1 : 0, user ? null : deviceKey)).lastInsertRowid;
   const ins = await db.prepare('INSERT INTO order_items(order_id,session_id,dish_id,name,price,qty,note) VALUES(?,?,?,?,?,?,?)');
   for (const c of clean) await ins.run(oid, sessionId, c.d.id, c.d.name, c.d.price, c.qty, c.note);
   return oid;
@@ -246,7 +273,7 @@ on('POST', 'guest/order', async ({ user, body }) => {
   return withTx(async (db) => {
     const st = await guestState(db, body, user, true);
     if (st.status !== 'mine') fail(409, 'Bàn này đang có khách sử dụng');
-    await addOrder(db, st.session.id, user, body.items, body.note);
+    await addOrder(db, st.session.id, user, body.items, body.note, str(body.deviceKey, 64));
     return await guestState(db, body, user, false);
   });
 });
@@ -255,7 +282,7 @@ on('POST', 'guest/feedback', async ({ user, body }) => {
   const db = await getDb();
   const s = await db.prepare('SELECT * FROM table_sessions WHERE id=?').get(int(body.sessionId));
   if (!s) fail(404, 'Không tìm thấy bill');
-  if (!user && s.guest_key !== str(body.deviceKey, 64)) fail(403, 'Bạn không thể đánh giá bill này');
+  if (!user && !(await isMember(db, s, str(body.deviceKey, 64)))) fail(403, 'Bạn không thể đánh giá bill này');
   const items = (Array.isArray(body.items) ? body.items : [])
     .map((i) => ({ topic: str(i.topic, 50), stars: Math.max(0, Math.min(5, int(i.stars))), comment: str(i.comment, 1000) }))
     .filter((i) => i.stars > 0 || i.comment);
@@ -278,6 +305,7 @@ on('GET', 'staff/tables', async ({ user }) => {
       (SELECT COALESCE(SUM(qty*price),0) FROM order_items WHERE session_id=s.id) AS sub,
       (SELECT COALESCE(SUM(qty),0) FROM order_items WHERE session_id=s.id) AS cnt,
       (SELECT COUNT(*) FROM orders WHERE session_id=s.id AND seen=0) AS unseen,
+      (SELECT COUNT(*) FROM session_devices WHERE session_id=s.id) + (CASE WHEN s.guest_key IS NULL THEN 0 ELSE 1 END) AS devices,
       u.name AS opener
     FROM tables t LEFT JOIN table_sessions s ON s.id=t.current_session_id AND s.status='open'
     LEFT JOIN users u ON u.id=s.opened_by_user_id ORDER BY t.id`).all();
@@ -286,24 +314,39 @@ on('GET', 'staff/tables', async ({ user }) => {
     session: r.sid ? {
       id: r.sid, bill_code: r.bill_code, status: r.status, opened_at: r.opened_at, opened_by_type: r.opened_by_type,
       opened_by_name: r.opened_by_type === 'staff' ? r.opener : 'Khách tự order', note: r.note || '', discount: r.discount || 0, table_id: r.tid,
-      subtotal: r.sub, count: r.cnt, unseen: r.unseen, autoResetAt: r.cnt ? null : r.opened_at + resetMin * 60e3,
+      subtotal: r.sub, count: r.cnt, unseen: r.unseen, devices: r.devices, autoResetAt: r.cnt ? null : r.opened_at + resetMin * 60e3,
     } : null,
   }));
   const notifs = await db.prepare(`SELECT o.id, o.created_at, o.note, s.table_id, s.bill_code FROM orders o JOIN table_sessions s ON s.id=o.session_id
       WHERE o.seen=0 AND s.status='open' ORDER BY o.id DESC LIMIT 50`).all();
   const nItems = notifs.length ? await db.prepare(`SELECT order_id, name, qty, note FROM order_items WHERE order_id IN (${notifs.map(() => '?').join(',')})`).all(...notifs.map((n) => n.id)) : [];
   const notifications = notifs.map((o) => ({ ...o, items: nItems.filter((i) => i.order_id === o.id) }));
-  return { tables, notifications, now: now() };
+  // Các lượt order vừa được nhân viên nhận trong 20 giây qua (để báo cho mọi máy)
+  const accepted = await db.prepare(`SELECT o.id, o.accepted_at, s.table_id, u.name AS by_name FROM orders o
+      JOIN table_sessions s ON s.id=o.session_id LEFT JOIN users u ON u.id=o.accepted_by
+      WHERE o.accepted_at > ? ORDER BY o.accepted_at`).all(now() - 20e3);
+  return { tables, notifications, accepted, now: now() };
 });
 
+// Nhân viên bấm "Nhận phục vụ": thông báo giữa màn hình tắt ở mọi máy, mọi máy thấy ai đã nhận
+on('POST', 'staff/orders/:id/accept', async ({ user, params }) => {
+  requireUser(user);
+  return await withTx(async (db) => {
+    const o = await db.prepare('SELECT o.id, o.seen, o.accepted_by, s.table_id FROM orders o JOIN table_sessions s ON s.id=o.session_id WHERE o.id=?').get(int(params.id));
+    if (!o) fail(404, 'Không tìm thấy order');
+    if (o.accepted_by && o.accepted_by !== user.id) return { ok: false, takenBy: await userName(db, o.accepted_by) };
+    if (!o.seen) await db.prepare('UPDATE orders SET seen=1, accepted_by=?, accepted_at=? WHERE id=?').run(user.id, now(), o.id);
+    return { ok: true };
+  });
+});
 on('POST', 'staff/orders/:id/seen', async ({ user, params }) => {
   requireUser(user);
-  await (await getDb()).prepare('UPDATE orders SET seen=1 WHERE id=?').run(int(params.id));
+  await (await getDb()).prepare('UPDATE orders SET seen=1, accepted_by=?, accepted_at=? WHERE id=? AND seen=0').run(user.id, now(), int(params.id));
   return { ok: true };
 });
 on('POST', 'staff/notifications/seen-all', async ({ user }) => {
   requireUser(user);
-  await (await getDb()).prepare('UPDATE orders SET seen=1 WHERE seen=0').run();
+  await (await getDb()).prepare('UPDATE orders SET seen=1, accepted_by=?, accepted_at=? WHERE seen=0').run(user.id, now());
   return { ok: true };
 });
 

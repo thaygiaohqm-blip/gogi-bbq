@@ -36,12 +36,6 @@ export default function TableDetail({ params }) {
   useEffect(() => { api('menu').then(setMenu); }, []);
 
   // Mở bill = nhân viên đã thấy order mới
-  useEffect(() => {
-    const unseen = d?.bill?.orders?.filter((o) => !o.seen) || [];
-    if (!unseen.length) return;
-    const t = setTimeout(async () => { await Promise.all(unseen.map((o) => api(`staff/orders/${o.id}/seen`, { method: 'POST' }))); refresh(); }, 2500);
-    return () => clearTimeout(t);
-  }, [d, refresh]);
 
   const dishes = useMemo(() => Object.fromEntries(menu.dishes.map((x) => [x.id, x])), [menu]);
   const pickLines = Object.entries(pick).filter(([k, v]) => v > 0 && dishes[k]).map(([k, v]) => ({ dish: dishes[k], qty: v }));
@@ -122,7 +116,8 @@ export default function TableDetail({ params }) {
                 <div key={o.id} className="mt" style={{ borderTop: '2px dashed var(--line)', paddingTop: 8, background: o.seen ? undefined : '#fff3e8', borderRadius: 10 }}>
                   <div className="row between tiny muted">
                     <span>Lượt {i + 1} · {fmtTime(o.created_at)} · Người order: <b style={{ color: 'var(--brown)' }}>{o.by_type === 'staff' ? '👩‍🍳 ' : '📱 '}{o.by_name}</b></span>
-                    {!o.seen && <span className="badge red">Mới</span>}
+                    {!o.seen && <button className="btn sm green no-print" onClick={() => run(() => api(`staff/orders/${o.id}/accept`, { method: 'POST' }))}>🙋 Nhận phục vụ</button>}
+                    {o.seen && o.accepted_name && <span className="no-print">✅ {o.accepted_name} đã nhận</span>}
                   </div>
                   {o.note && <div className="small" style={{ color: 'var(--brown)', fontWeight: 700 }}>📝 {o.note}</div>}
                   {o.items.map((it) => (

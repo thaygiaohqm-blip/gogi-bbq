@@ -42,7 +42,7 @@ export default function Dashboard() {
                 <>
                   <div className="price" style={{ fontSize: 20 }}>{money(s.subtotal)}</div>
                   <div className="tiny">{s.count} món · {minsAgo(s.opened_at, live.now)}</div>
-                  <div className="tiny muted" style={{ marginTop: 'auto' }}>{s.opened_by_type === 'staff' ? '👩‍🍳 ' : '📱 '}{s.opened_by_name}</div>
+                  <div className="tiny muted" style={{ marginTop: 'auto' }}>{s.opened_by_type === 'staff' ? '👩‍🍳 ' : '📱 '}{s.opened_by_name}{s.devices > 1 ? ` · ${s.devices} máy` : ''}</div>
                   {s.autoResetAt && <div className="tiny" style={{ color: 'var(--red)' }}>⏳ Chưa gọi món · tự reset sau {Math.max(0, Math.ceil((s.autoResetAt - live.now) / 60000))}′</div>}
                 </>
               )}

@@ -31,6 +31,7 @@ export default function GuestTable({ params }) {
   const [cartOpen, setCartOpen] = useState(false);
   const [noteFor, setNoteFor] = useState(null);
   const [sending, setSending] = useState(false);
+  const [joining, setJoining] = useState(false);
   const [now, setNow] = useState(Date.now());
   const keyRef = useRef('');
   const lastKey = `gogi_last_${tableId}`;
@@ -71,7 +72,7 @@ export default function GuestTable({ params }) {
   // Cập nhật bill liên tục
   usePolling(() => {
     setNow(Date.now());
-    if (keyRef.current && st && (st.status === 'mine' || st.status === 'busy')) call(false).catch(() => {});
+    if (keyRef.current && st && ['mine', 'busy', 'join'].includes(st.status)) call(false).catch(() => {});
   }, 5000, [st?.status]);
 
   const dishes = useMemo(() => Object.fromEntries(menu.dishes.map((d) => [d.id, d])), [menu]);
@@ -134,6 +135,46 @@ export default function GuestTable({ params }) {
     return <div className="g-wrap">{header}<div className="big-state"><div className="emoji">😵</div><h2>Ôi, có lỗi rồi</h2><p className="muted">{err}</p><button className="btn" onClick={() => location.reload()}>Thử lại</button></div></div>;
   }
   if (!st) return <div className="g-wrap">{header}<div className="big-state"><Mascot size={120} /><p className="muted">Đang nhóm than…</p></div></div>;
+
+  if (st.status === 'join') {
+    // Khách đi cùng quét mã: xác nhận là khách của bàn để cùng gọi món
+    const lines = Object.values((st.bill?.items || []).reduce((m, it) => {
+      const k = it.dish_id + '|' + it.price;
+      m[k] = m[k] || { name: it.name, price: it.price, qty: 0 };
+      m[k].qty += it.qty;
+      return m;
+    }, {}));
+    const join = async () => {
+      setJoining(true);
+      try { await call(false, { join: true }); toast('Đã vào bàn! Bạn có thể gọi món cùng mọi người 🔥', 'ok'); } catch (e) { toast(e.message, 'err'); } finally { setJoining(false); }
+    };
+    return (
+      <div className="g-wrap" style={{ paddingBottom: 40 }}>{header}
+        <div className="big-state" style={{ paddingBottom: 12 }}>
+          <div className="emoji">🙋</div>
+          <h2>{st.table.name} đã có khách đang sử dụng</h2>
+          <p>Hãy xác nhận bạn chính là khách của bàn này để đặt món tiếp cùng mọi người.</p>
+        </div>
+        <div style={{ padding: '0 12px' }} className="col">
+          <div className="card">
+            <div className="row between"><h3 style={{ margin: 0 }}>🧾 Bill hiện tại</h3><span className="badge">{st.session.bill_code}</span></div>
+            <div className="small muted">Mở bàn lúc {fmtTime(st.session.opened_at)}</div>
+            {!lines.length && <p className="muted center">Bàn chưa gọi món nào.</p>}
+            {lines.map((l, i) => (
+              <div key={i} className="row between" style={{ borderBottom: '1px dashed var(--line)', padding: '6px 0' }}>
+                <span>{l.qty} × {l.name}</span><b>{money(l.qty * l.price)}</b>
+              </div>
+            ))}
+            <div className="row between mt" style={{ borderTop: '3px solid var(--brown-d)', paddingTop: 8 }}>
+              <b>Tổng tiền</b><span className="price" style={{ fontSize: 26 }}>{money(st.bill?.subtotal || 0)}</span>
+            </div>
+          </div>
+          <button className="btn green lg block" disabled={joining} onClick={join}>{joining ? 'Đang vào bàn…' : '✅ Tôi là khách của bàn này'}</button>
+          <p className="small muted center">Nếu bạn ngồi bàn khác, vui lòng quét mã QR dán trên bàn của mình, hoặc gọi nhân viên để được hỗ trợ.</p>
+        </div>
+      </div>
+    );
+  }
 
   if (st.status === 'busy') {
     return (
@@ -316,6 +357,7 @@ function Feedback({ session, deviceKey, info }) {
   const toast = useToast();
   const [items, setItems] = useState(() => Object.fromEntries(TOPICS.map((t) => [t.key, { stars: 0, comment: '' }])));
   const [sending, setSending] = useState(false);
+  const [joining, setJoining] = useState(false);
   const [done, setDone] = useState(null);
 
   const send = async () => {

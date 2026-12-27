@@ -56,7 +56,7 @@ Khách xem thực đơn theo danh mục, chọn món, xem giỏ rồi bấm **X�
 
 Thanh tổng bill luôn nổi ở cuối màn hình. Mục **Đơn của tôi** cho xem lại các lượt đã gọi.
 
-Mỗi bàn có một mã QR riêng. Khi một điện thoại đã quét, thiết bị khác quét cùng mã sẽ thấy "Bàn này đang có khách sử dụng". Bàn chỉ mở lại khi đã thanh toán, khi nhân viên huỷ bàn, hoặc tự động reset nếu sau 20 phút chưa gọi món (số phút chỉnh trong Cài đặt).
+Mỗi bàn có một mã QR riêng. Khi một điện thoại đã quét và mở bàn, người đi cùng quét cùng mã sẽ thấy thông báo "Bàn này đã có khách đang sử dụng" kèm bill hiện tại và tổng tiền. Bấm "Tôi là khách của bàn này" là được cùng gọi món, nên cả bàn có thể dùng nhiều điện thoại cùng lúc. Trên bill, món sẽ ghi rõ "Khách (máy 1)", "Khách (máy 2)"… và thẻ bàn ở màn hình quản lý hiện số máy đang dùng. Bàn chỉ mở lại khi đã thanh toán, khi nhân viên huỷ bàn, hoặc tự động reset nếu sau 20 phút chưa gọi món (số phút chỉnh trong Cài đặt).
 
 Mục **Phản ánh** gồm 4 khay: chất lượng đồ ăn, không gian, thái độ phục vụ, khác. Mỗi khay có ô chấm sao và ô ghi cảm nhận. Phản ánh được gửi về quản lý kèm mã bill và thời gian. Nếu khách chấm toàn 5 sao, web hiện nút mời đánh giá trên Google Maps và đăng bài trên Facebook.
 
@@ -64,7 +64,7 @@ Thông tin khách được lưu trên trình duyệt của chính điện thoạ
 
 **Nhân viên** (chỉ xem được Bàn & Bill, Bill hôm nay, Lịch làm)
 
-Sơ đồ 20 bàn tự cập nhật mỗi 3 giây. Khi có order mới, máy phát âm báo "ting ting", hiện thông báo và thẻ bàn nhấp nháy.
+Sơ đồ 20 bàn tự cập nhật mỗi 3 giây. Khi có order mới, máy phát âm báo "ting ting", thẻ bàn nhấp nháy và một bảng thông báo hiện ngay giữa màn hình của tất cả nhân viên và admin. Bảng này chỉ tắt khi có người bấm "Nhận phục vụ". Ngay sau đó mọi máy đều hiện dòng "Nhân viên A đã nhận phục vụ Bàn 5" rồi tự mờ dần sau vài giây, và trong bill của bàn cũng ghi lại ai đã nhận từng lượt order.
 
 Trong từng bàn, nhân viên thêm hoặc bớt món, sửa số lượng, ghi chú, giảm giá, in bill, chuyển bàn, huỷ bàn và bấm **Đã thanh toán**.
 

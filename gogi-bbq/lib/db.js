@@ -75,6 +75,7 @@ CREATE TABLE IF NOT EXISTS feedback (
   id INTEGER PRIMARY KEY, session_id INTEGER, bill_code TEXT, table_id INTEGER, created_at INTEGER,
   items TEXT, all_five INTEGER, is_read INTEGER DEFAULT 0
 );
+CREATE TABLE IF NOT EXISTS session_devices (session_id INTEGER, device_key TEXT, joined_at INTEGER, PRIMARY KEY (session_id, device_key));
 CREATE TABLE IF NOT EXISTS shift_types (id INTEGER PRIMARY KEY, name TEXT, start_time TEXT, end_time TEXT, pay INTEGER);
 CREATE TABLE IF NOT EXISTS work_shifts (
   id INTEGER PRIMARY KEY, user_id INTEGER, date TEXT, shift_type_id INTEGER, status TEXT DEFAULT 'scheduled', pay INTEGER, note TEXT
@@ -263,6 +264,13 @@ async function init(client) {
     fs.mkdirSync(path.dirname(dbUrl().slice(5)), { recursive: true });
   }
   await client.executeMultiple(SCHEMA);
+  // Nâng cấp dữ liệu cũ: thêm cột ghi thiết bị đã gọi món
+  const cols = await client.execute('PRAGMA table_info(orders)');
+  const have = new Set(cols.rows.map((r) => r[1]));
+  if (!have.has('device_key')) await client.execute('ALTER TABLE orders ADD COLUMN device_key TEXT');
+  // Ghi nhân viên đã bấm "Nhận phục vụ" cho từng lượt order
+  if (!have.has('accepted_by')) await client.execute('ALTER TABLE orders ADD COLUMN accepted_by INTEGER');
+  if (!have.has('accepted_at')) await client.execute('ALTER TABLE orders ADD COLUMN accepted_at INTEGER');
   const r = await client.execute('SELECT COUNT(*) c FROM users');
   if (Number(r.rows[0][0]) === 0) {
     try { await client.batch(buildSeed(), 'write'); } catch (e) {
